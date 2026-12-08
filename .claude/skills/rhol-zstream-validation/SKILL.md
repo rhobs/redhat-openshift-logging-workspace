@@ -26,7 +26,7 @@ gate, resume, failure handling).
 | 2 | builds | [scripts/find_fbc_builds.sh](scripts/find_fbc_builds.sh) `<target> [--package <pkg>]` | — |
 | 3 | compare | [scripts/compare_catalogs.sh](scripts/compare_catalogs.sh) `<target>` | — |
 | 4 | maxosv | [scripts/check_maxosv.py](scripts/check_maxosv.py) per package (wiring in orchestration.md) | — |
-| 5 | deploy | [scripts/cluster_setup/deploy.sh](scripts/cluster_setup/deploy.sh) `<target> --kubeconfig <path> [--package <pkg>]` | 2 |
+| 5 | deploy *(optional)* | [scripts/cluster_setup/deploy.sh](scripts/cluster_setup/deploy.sh) `<target> --kubeconfig <path> [--package <pkg>]` | 2 (only when run) |
 | 6 | ci | [scripts/gangway_trigger.sh](scripts/gangway_trigger.sh) then [scripts/gangway_poll.sh](scripts/gangway_poll.sh) | — |
 | 7 | collect | [scripts/fetch_run_failures.py](scripts/fetch_run_failures.py) + [scripts/classify_failures.py](scripts/classify_failures.py) | 3, 4 |
 | 8 | report | [scripts/reproduce_case.sh](scripts/reproduce_case.sh) for selected cases, then [scripts/report.py](scripts/report.py) renders the final report | 5 |
@@ -34,7 +34,9 @@ gate, resume, failure handling).
 ## Human gates (stop and ask — never run unattended)
 
 1. Target z-stream (start)
-2. Cluster kubeconfig (before deploy)
+2. Cluster kubeconfig (before deploy — **only if the deploy phase is run**;
+   it is optional: skip it when the CI jobs will exercise the deployment
+   themselves, recording the skip decision in `gates`)
 3. Triage decision: re-trigger / accept / reproduce (after classification)
 4. Reproduction selection (which cases)
 5. Report delivery confirmation

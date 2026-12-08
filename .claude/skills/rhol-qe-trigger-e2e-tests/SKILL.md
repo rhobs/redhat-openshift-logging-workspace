@@ -97,7 +97,11 @@ GANGWAY_API_TOKEN=$(oc -n ocp-qe-logging-team extract secret/api-token-secret --
 
 ### Step 2 — Trigger the jobs
 
-For each prow job for the requested release stream (see job table), POST to gangway:
+Two trigger modes, per the QE runbook: **floating tags** (default — the job
+tests whatever the catalog currently serves) or **custom ART FBC** (pin the
+job to exact candidate builds).
+
+**Floating tags** — POST with the bare payload:
 
 ```sh
 curl -sS -X POST \
@@ -106,6 +110,34 @@ curl -sS -X POST \
   -H "Authorization: Bearer ${GANGWAY_API_TOKEN}" \
   "https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/${PROW_JOB_NAME}"
 ```
+
+**Custom ART FBC** — use when the user asks to test specific builds (e.g. a
+release candidate). Pin BOTH operators via the two gangway env vars, using
+the pullspecs matching the job's OCP version (each prow job targets one OCP;
+digest pullspecs `art-fbc@sha256:…` work and are exact — prefer them when
+the candidate is digest-pinned):
+
+```sh
+CLO_FBC_IMAGE="quay.io/redhat-user-workloads/ocp-art-tenant/art-fbc@sha256:<clo digest for this job's OCP>"
+LOKI_FBC_IMAGE="quay.io/redhat-user-workloads/ocp-art-tenant/art-fbc@sha256:<loki digest for this job's OCP>"
+
+JSON_PAYLOAD=$(jq -n \
+  --arg key1 "MULTISTAGE_PARAM_OVERRIDE_LOGGING_CLO_CUSTOM_ART_FBC" --arg value1 "$CLO_FBC_IMAGE" \
+  --arg key2 "MULTISTAGE_PARAM_OVERRIDE_LOGGING_LOKI_CUSTOM_ART_FBC" --arg value2 "$LOKI_FBC_IMAGE" \
+  '{ "job_execution_type": "1", "pod_spec_options": { "envs": { ($key1): $value1, ($key2): $value2 } } }')
+
+curl -sS -X POST \
+  -d "${JSON_PAYLOAD}" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${GANGWAY_API_TOKEN}" \
+  "https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/${PROW_JOB_NAME}"
+```
+
+- Only the two documented env-var keys above exist — do not invent others;
+  the API ignores or rejects unknown fields.
+- Job names that carry no OCP version (the new openshift-logging-e2e-tests
+  repo names don't) have no per-OCP pullspec to pin — ask the user which
+  OCP's FBCs to use rather than guessing.
 
 - Trigger jobs one at a time and record each response (job_id, job_url).
 - Run these from a single shell session so `GANGWAY_API_TOKEN` stays in scope; re-run
@@ -165,14 +197,12 @@ Logging 6.6 (new E2E repo, split clo/loki):
 - periodic-ci-openshift-eng-openshift-logging-e2e-tests-main-amd64-stable-openshift-logging-6.6-aws-ipi-f14-logging-clo
 - periodic-ci-openshift-eng-openshift-logging-e2e-tests-main-amd64-stable-openshift-logging-6.6-aws-ipi-f14-logging-loki
 
-## TBD — pinning jobs to specific ART-built FBC and images
+## Pinning jobs to specific ART-built FBC and images
 
-The current gangway trigger payload is only `{"job_execution_type": "1"}` and carries
-no parameter slot for an FBC pullspec or image set; the jobs test whatever the
-catalog/stage provides. When QE documents how to pass ART-built FBC/images explicitly
-(e.g. extra gangway payload fields or prow job parameters), add it here as a new step
-between Step 1 and Step 2, and record the payload shape. Until then, do not invent
-payload fields — the API will ignore or reject them.
+Documented (was TBD): the gangway payload accepts
+`pod_spec_options.envs` with `MULTISTAGE_PARAM_OVERRIDE_LOGGING_CLO_CUSTOM_ART_FBC`
+and `MULTISTAGE_PARAM_OVERRIDE_LOGGING_LOKI_CUSTOM_ART_FBC` — see Step 2's
+custom-FBC mode. Pin per-OCP pullspecs matching each job; digest form is exact.
 
 ## Common mistakes
 

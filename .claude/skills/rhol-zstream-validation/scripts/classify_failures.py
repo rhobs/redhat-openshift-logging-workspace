@@ -404,11 +404,12 @@ def fetch_prior_runs(job, current_build, fetch_fn, limit=MAX_PRIOR_RUNS):
 
 
 def _case_ref(case):
-    """The short human-facing case reference: OCP-<id>, else the name."""
+    """The short human-facing case reference: the bare case number, else
+    the name. Never prefix with OCP- — the number alone is the case ID."""
     if isinstance(case, dict) and case.get("id"):
-        return "OCP-%s" % case["id"]
+        return str(case["id"])
     name = (case.get("name") if isinstance(case, dict) else "") or ""
-    return name[:60] or "OCP-?"
+    return name[:60] or "?"
 
 
 def recommendation(rows):

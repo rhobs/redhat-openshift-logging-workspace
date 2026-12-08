@@ -286,7 +286,17 @@ python3 .claude/skills/rhol-zstream-validation/scripts/lib/state.py <target> \
 then `set-phase deploy`. `<ocp>` (6th argument) is the OCP index the prod
 extraction came from — pass it so the record carries it.
 
-## Phase 5 — deploy (human gate 2)
+## Phase 5 — deploy (human gate 2; OPTIONAL)
+
+**This phase is optional.** The CI jobs (phase 6) deploy the product under
+test on their own provisioned clusters, so a manual cluster deploy is
+redundant whenever the CI phase will run — that is the default for release
+validation. Skip it by recording the decision in `gates` (e.g.
+`{"deploy": {"decision": "skipped", "what": "CI jobs exercise the deployment"}}`)
+and advancing directly: `set-phase ci`. Run the phase only when the user
+wants a manual deployment — debugging a specific cluster shape, verifying
+an install path the jobs do not cover, or a no-CI validation — and when
+run, it needs the cluster kubeconfig exactly as below.
 
 Ask the user for the cluster kubeconfig (the cluster must be within the
 FBC's OCP range; its pull secret must include `registry.stage.redhat.io`
@@ -339,12 +349,25 @@ the product stream, e.g. `6.2`; job count varies by version — never
 assume a count). No entry → job-table halt policy (conventions above).
 
 **Trigger** — [scripts/gangway_trigger.sh](../scripts/gangway_trigger.sh)
-`<target> <job-name> [<job-name> ...]`, all of the version's jobs in one
-invocation, names VERBATIM from the table. Per job it POSTs
-`{"job_execution_type":"1"}` to `/v1/executions/<job-name>` (the
-runbook-documented shape — confirm on the first live trigger; see
-[gotchas.md](gotchas.md)) and appends one `{job, execution_id, job_status,
-job_url, complete}` batch to `gangway` (list of batches; current = last).
+`<target> [--pin-fbcs] <job-name> [<job-name> ...]`, all of the version's
+jobs in one invocation, names VERBATIM from the table. Per job it POSTs to
+`/v1/executions/<job-name>` either `{"job_execution_type":"1"}` (floating
+tags) or, with `--pin-fbcs`, the runbook-documented **custom-FBC payload**
+that pins the job to the exact candidate builds:
+`pod_spec_options.envs` carrying
+`MULTISTAGE_PARAM_OVERRIDE_LOGGING_CLO_CUSTOM_ART_FBC` and
+`MULTISTAGE_PARAM_OVERRIDE_LOGGING_LOKI_CUSTOM_ART_FBC`, each set to the
+per-OCP digest pullspec (`<FBC_IMAGE_REPO or
+quay.io/redhat-user-workloads/ocp-art-tenant/art-fbc>@sha256:…`) derived
+from `builds[-1]` by matching the OCP version embedded in the job name
+(`…-release-4.20-…`). Use `--pin-fbcs` whenever the run's purpose is
+validating a specific candidate — floating tags test whatever the catalog
+currently serves. A job whose name carries no OCP version (the new
+openshift-logging-e2e-tests repo names don't) cannot be auto-pinned — the
+trigger aborts with that remediation; trigger such jobs without the flag
+or pin them manually per the runbook. The trigger appends one `{job,
+execution_id, job_status, job_url, complete}` batch to `gangway` (list of
+batches; current = last).
 `job_url` is empty
 in the POST response — the poll resolves it. Token from
 `$GANGWAY_API_TOKEN`/`$GANGWAY_API_TOKEN_FILE`, never echoed. A mid-loop
@@ -355,9 +378,12 @@ retrying.
 **Poll** — [scripts/gangway_poll.sh](../scripts/gangway_poll.sh)
 `<target>`: GETs `/v1/executions/<id>` per execution (bounded ~15 s retry
 while `job_url` is still empty), and for terminal statuses fetches
-`finished.json` via gcsweb (fresh CI-cluster oc token:
-`$GCSWEB_API_TOKEN`/`$GCSWEB_API_TOKEN_FILE`, defaulting to the gangway
-token) and applies [scripts/lib/gangway.py](../scripts/lib/gangway.py)'s
+`finished.json` via gcsweb (a **CI-cluster oc token**:
+`$GCSWEB_API_TOKEN`/`$GCSWEB_API_TOKEN_FILE` — `oc --context <ci-context>
+whoami -t`. Do NOT rely on the gangway-token fallback: the
+`qe-private-deck` bucket is private and the gangway token cannot read it —
+the poll's finished.json fetches then fail until the gcsweb-error limit
+halts it) and applies [scripts/lib/gangway.py](../scripts/lib/gangway.py)'s
 `is_run_complete(gangway_status, finished_json_ok, finished_body)` (also
 importable: `extract_execution`, `finished_json_url`): a run is complete
 only when the terminal-only
