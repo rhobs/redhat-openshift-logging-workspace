@@ -48,6 +48,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 
 # Importable both as a module (tests, PYTHONPATH=skill-root) and as a plain
@@ -551,6 +552,68 @@ def _root_causes(state):
     return lines
 
 
+def _job_label(job):
+    """Short label for a prow job name: OCP version + cloud/arch fragment,
+    e.g. '4.20-arm64-stable/azure-ipi-arm'. Falls back to the full name."""
+    m = re.search(r"release-(\d+\.\d+(?:-\w+)?)", job or "")
+    ocp = m.group(1) if m else None
+    m = re.search(r"-([a-z]+-ipi-[a-z0-9]+)-", job or "")
+    cloud = m.group(1) if m else None
+    if ocp and cloud:
+        return "%s/%s" % (ocp, cloud)
+    return job or "?"
+
+
+def _cross_job_section(inventories):
+    """Cases failing in MORE THAN ONE job (latest attempt per job).
+
+    A case failing across different jobs — different clusters, clouds, and
+    OCP versions — is a candidate for a shared cause: a test-implementation
+    issue or a genuine product regression, rather than job-specific
+    environment noise. This section surfaces them for that judgment; it is
+    evidence, not a verdict."""
+    if not inventories:
+        return []
+    by_job = {}
+    for inventory in inventories:  # load_inventories sorts by build id
+        by_job.setdefault(inventory.get("job") or "?", []).append(inventory)
+    where = {}  # case key -> {"case":…, "jobs": [labels]}
+    for job, attempts in by_job.items():
+        label = _job_label(job)
+        for case in attempts[-1].get("cases") or []:
+            key = str(case.get("id") or case.get("name") or "?")
+            entry = where.setdefault(
+                key, {"case": case, "jobs": []})
+            if label not in entry["jobs"]:
+                entry["jobs"].append(label)
+    shared = [
+        (key, e) for key, e in where.items() if len(e["jobs"]) > 1
+    ]
+    shared.sort(
+        key=lambda ke: (-len(ke[1]["jobs"]),
+                        int(ke[0]) if ke[0].isdigit() else ke[0])
+    )
+    if not shared:
+        return []
+    lines = [
+        "## Cross-job failures",
+        "",
+        "%d case(s) failed in more than one job — candidates for a shared"
+        " cause (test implementation or product), not job-specific"
+        " environment noise:" % len(shared),
+        "",
+    ]
+    for key, entry in shared:
+        case = entry["case"]
+        lines.append(
+            "- %s (%d job(s): %s) — %s"
+            % (key, len(entry["jobs"]),
+               ", ".join(entry["jobs"]), case.get("name") or "?")
+        )
+    lines.append("")
+    return lines
+
+
 def render_report(state, inventories=None, date=None):
     """Render the findings report for ``state`` at whatever phase it is in.
 
@@ -571,6 +634,7 @@ def render_report(state, inventories=None, date=None):
     lines.extend(_step_2b(state))
     lines.extend(_step_3(state))
     lines.extend(_failures_section(inventories))
+    lines.extend(_cross_job_section(inventories))
     lines.extend(_gate_decisions(state))
     lines.extend(_outstanding(state, inventories))
     lines.extend(_root_causes(state))
