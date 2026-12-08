@@ -381,7 +381,12 @@ def _failures_section(inventories):
                     earlier.get("build") or "?",
                 )
             )
-        for case in cases:
+        for case in sorted(
+            cases,
+            key=lambda c: (0, int(str(c.get("id"))))
+            if str(c.get("id") or "").isdigit()
+            else (1, str(c.get("id") or "")),
+        ):
             label = classify(case, "").get("label") or "unclassified"
             build = inventory.get("build") or "?"
             evidence = case.get("evidence_file")
