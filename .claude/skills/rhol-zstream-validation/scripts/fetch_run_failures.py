@@ -245,7 +245,9 @@ def _looks_like_html_document(text):
 
 def _evidence_filename(case):
     if case["id"]:
-        return "OCP-%s.txt" % case["id"]
+        # Bare case number — the id IS the case number, never OCP-prefixed
+        # (an OCP- prefix reads like a Jira issue key, which these are not).
+        return "%s.txt" % case["id"]
     slug = re.sub(r"\W+", "_", case["name"]).strip("_")[:60]
     return (slug or "case") + ".txt"
 
