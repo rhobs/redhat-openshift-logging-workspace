@@ -301,9 +301,17 @@ def _step_2b(state):
 
 
 def _step_3(state):
-    """Step 3: per-job results from the current gangway batch."""
-    batch = _current_batch(state, "gangway")
-    if not batch:
+    """Step 3: per-job results — the LATEST execution of every job the run
+    triggered, across all gangway batches. Rendering only the current
+    batch would drop jobs whose latest trigger lives in an earlier batch
+    (a re-trigger appends a new batch holding just the re-fired job), so
+    the table would show one job while the Failures section covers them
+    all. Every job the run touched gets its deck row."""
+    latest = {}
+    for batch in state.get("gangway") or []:
+        for entry in batch:
+            latest[entry.get("job") or "?"] = entry
+    if not latest:
         return []
     lines = [
         "## Step 3: CI jobs",
@@ -311,8 +319,8 @@ def _step_3(state):
         "| Job | Execution | Status | Complete | Deck |",
         "|---|---|---|---|---|",
     ]
-    for entry in batch:
-        fields = {k: entry.get(k) for k in GANGWAY_FIELDS}
+    for job in sorted(latest):
+        fields = {k: latest[job].get(k) for k in GANGWAY_FIELDS}
         lines.append(
             "| %s | %s | %s | %s | %s |"
             % (
