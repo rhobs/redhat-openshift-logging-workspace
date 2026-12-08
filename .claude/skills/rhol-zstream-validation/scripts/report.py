@@ -328,27 +328,51 @@ def _step_3(state):
 
 
 def _failures_section(inventories):
-    """Failure counts + per-case refs from the collected inventories."""
+    """Failure counts + per-case refs, summarized PER JOB.
+
+    A re-triggered job collects one inventory per attempt (per build); the
+    deck page shows the job's LATEST run, so the report does too. Each job
+    renders its latest attempt's failures; earlier attempts appear only as
+    superseded notes and never inflate the totals — the per-job failure
+    count must match the job's UI page.
+    """
     if not inventories:
         return []
-    total = sum(i.get("total") or len(i.get("cases") or []) for i in inventories)
-    lines = [
-        "## Failures",
-        "",
-        "%d failure(s) across %d collected run(s):" % (total, len(inventories)),
-    ]
-    for inventory in inventories:
+    by_job = {}
+    for inventory in inventories:  # load_inventories sorts by build id
+        by_job.setdefault(inventory.get("job") or "?", []).append(inventory)
+    latest = [attempts[-1] for attempts in by_job.values()]
+    total = sum(i.get("total") or len(i.get("cases") or []) for i in latest)
+    superseded = sum(len(attempts) - 1 for attempts in by_job.values())
+    header = "%d failure(s) across %d job(s) (latest attempt per job)" % (
+        total, len(by_job))
+    if superseded:
+        header += "; %d earlier attempt(s) superseded" % superseded
+    lines = ["## Failures", "", header]
+    for job, attempts in by_job.items():
+        inventory = attempts[-1]
         cases = inventory.get("cases") or []
         lines.append(
             "- %s build %s (result=%s): %d failure(s) across %d suite(s)"
             % (
-                inventory.get("job") or "?",
+                job,
                 inventory.get("build") or "?",
                 inventory.get("result") or "unknown",
                 len(cases),
                 len({c.get("suite") for c in cases}),
             )
         )
+        for earlier in attempts[:-1]:
+            lines.append(
+                "  (superseded attempt %s: result=%s, %d failure(s);"
+                " evidence under failures/%s/)"
+                % (
+                    earlier.get("build") or "?",
+                    earlier.get("result") or "unknown",
+                    len(earlier.get("cases") or []),
+                    earlier.get("build") or "?",
+                )
+            )
         for case in cases:
             label = classify(case, "").get("label") or "unclassified"
             build = inventory.get("build") or "?"
