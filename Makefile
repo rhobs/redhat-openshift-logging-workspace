@@ -9,10 +9,12 @@ SKILLS_DST_DIR   ?= .agents/skills
 # On Linux, append :Z for SELinux relabeling; on macOS/others, mount without it
 VOLUME_FLAG := $(if $(filter Linux,$(shell uname -s)),:Z,)
 
+# Each entry <org>/<repo> is cloned into ./<repo>; write <org>/<repo>:<dir> to clone into ./<dir>.
 REPOS = \
     viaq/vector \
     openshift/cluster-logging-operator \
     grafana/loki \
+    openshift/loki:openshift-loki \
     openshift/eventrouter \
     viaq/log-file-metric-exporter \
     openshift/logging-view-plugin \
@@ -21,30 +23,50 @@ REPOS = \
     openshift/release \
     openshift-eng/ocp-build-data
 
-REPO_DIRS = $(foreach r,$(REPOS),$(notdir $(r)))
+REPO_DIRS = $(foreach r,$(REPOS),$(if $(findstring :,$(r)),$(lastword $(subst :, ,$(r))),$(notdir $(r))))
 
 ## clone-repos: Clone all workspace repos into this directory
 clone-repos:
-	@for repo in $(REPOS); do \
-		name=$$(basename $$repo); \
+	@for entry in $(REPOS); do \
+		repo=$${entry%%:*}; \
+		name=$${entry#*:}; \
+		if [ "$$name" = "$$entry" ]; then name=$$(basename $$repo); fi; \
 		if [ -d "$$name/.git" ]; then \
 			echo "=== $$name already cloned ==="; \
 		else \
 			flags=""; \
 			if [ "$$name" = "openshift-docs" ]; then flags="--single-branch --branch standalone-logging-docs-main"; fi; \
-			git clone $$flags $(GIT_BASE_URL)$$repo.git; \
+			git clone $$flags $(GIT_BASE_URL)$$repo.git $$name; \
 		fi; \
 	done
 
-## pull-repos: Pull latest changes in all cloned repos
+# grafana/loki has branch names that differ only in case, which a case-insensitive
+# filesystem (macOS) cannot hold as loose refs, so in loki only the current branch's
+# upstream is fetched.
+## pull-repos: Pull latest changes in all cloned repos, failing at the end if any repo fails
 pull-repos:
-	@for d in $(REPO_DIRS); do \
-		if [ -d "$$d/.git" ]; then \
-			echo "=== $$d ==="; \
-			git -C "$$d" pull --ff-only; \
-			if [ -f "$$d/.gitmodules" ]; then git -C "$$d" submodule update --init --recursive; fi; \
+	@failed=""; \
+	for d in $(REPO_DIRS); do \
+		[ -d "$$d/.git" ] || continue; \
+		echo "=== $$d ==="; \
+		upstream=""; \
+		if [ "$$d" = "loki" ]; then \
+			branch=$$(git -C "$$d" symbolic-ref --short -q HEAD); \
+			remote=$$(git -C "$$d" config "branch.$$branch.remote" 2>/dev/null); \
+			merge=$$(git -C "$$d" config "branch.$$branch.merge" 2>/dev/null); \
+			if [ -z "$$remote" ] || [ -z "$$merge" ]; then \
+				echo "$$d: HEAD is detached or its branch has no upstream" >&2; \
+				failed="$$failed $$d"; \
+				continue; \
+			fi; \
+			upstream="$$remote $$merge"; \
 		fi; \
-	done
+		git -C "$$d" pull --ff-only $$upstream || failed="$$failed $$d"; \
+		if [ -f "$$d/.gitmodules" ]; then \
+			git -C "$$d" submodule update --init --recursive || failed="$$failed $$d(submodules)"; \
+		fi; \
+	done; \
+	if [ -n "$$failed" ]; then echo "pull-repos failed for:$$failed" >&2; exit 1; fi
 
 ## remove-repos: Delete all cloned repos to start fresh
 remove-repos:

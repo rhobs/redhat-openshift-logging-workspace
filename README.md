@@ -9,7 +9,8 @@ Cross-repo workspace for Red Hat OpenShift Logging — shared specs, routing, an
 | [vector](https://github.com/viaq/vector)                                                                       | Vector collector                                              |
 | [cluster-logging-operator](https://github.com/openshift/cluster-logging-operator)                              | Cluster logging operator that deploys vector, Viaq data model |
 | [data-model-docs](https://github.com/rhobs/observability-data-model/blob/main/cluster-logging.md)              | Data model docs                                               |
-| [loki](https://github.com/grafana/loki)                                                                        | Loki backend with Kubernetes operator                         |
+| [loki](https://github.com/grafana/loki)                                                                        | Upstream Loki backend. Its `main` no longer has the Loki Operator |
+| [openshift-loki](https://github.com/openshift/loki)                                                            | Red Hat fork of Loki, cloned into `openshift-loki/`: the Loki Operator (`operator/`) source, with a `release-<X.Y>` branch per product stream |
 | [redhat-openshift-logging-docs](https://github.com/openshift/openshift-docs/tree/standalone-logging-docs-main) | Documentation for the Red Hat OpenShift Logging               |
 | [eventrouter](https://github.com/openshift/eventrouter)                                                        | Kubernetes event log exporter                                 |
 | [log-file-metric-exporter](https://github.com/viaq/log-file-metric-exporter)                                   | Prometheus exporter for pod log file byte volume; deployed by CLO as a DaemonSet |
@@ -35,6 +36,8 @@ Pull latest changes in all repos:
 ```bash
 make pull-repos
 ```
+
+It exits non-zero and names the repos that failed. In `loki` it pulls only the current branch's upstream, because grafana/loki has branch names that differ only in case, which a case-insensitive filesystem (macOS) cannot hold.
 
 Remove all cloned repos to start fresh (re-clone with `make clone-repos`):
 
