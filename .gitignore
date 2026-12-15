@@ -4,8 +4,10 @@ eventrouter/
 log-file-metric-exporter/
 logging-view-plugin/
 loki/
+ocp-build-data/
 openshift-docs/
 openshift-logging-e2e-tests/
+openshift-loki/
 release/
 vector/
 
