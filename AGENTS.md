@@ -18,6 +18,13 @@ All repos use a **fork-based workflow**:
 2. PR against `origin/main` from `<your-user>:<branch>`
 3. Squash commits before pushing
 
+### Commit Messages
+All repos use the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification) v1.0.0 format: `<type>[optional scope]: <description>` (e.g. `fix:`, `feat:`, `docs:`, `chore:`, with an optional scope like `feat(collector):`).
+
+Always include the Jira issue key when one exists for the work (e.g. `LOG-10804`) — place it in the subject after the type/scope, or in the commit body. Examples:
+- `fix(collector): LOG-10804 require virtual permissions for receivers`
+- `feat: add syslog receiver input` (no issue → no key)
+
 ### Auto-Push Spec PRs
 
 After brainstorming writes and commits a spec change, **auto-push and open a PR** if the diff only touches spec/docs files. The PR is labeled `kind/design` for easy filtering — a human merges it.
