@@ -20,7 +20,7 @@ Library use (Tasks 8, 9)::
     )
 
 CLI use (from the .sh wrappers; request/response bodies on stdin, short
-answers on stdout — the gangway token never passes through this module).
+answers on stdout — the CI token never passes through this module).
 Always run with ``-m`` and the skill root on PYTHONPATH: as a plain script
 its directory lands on sys.path[0], where lib/http.py shadows the stdlib
 ``http`` package and breaks ``import urllib.request``::
@@ -54,7 +54,7 @@ FIELD_SEPARATOR = "\x1f"
 # mirroring GANGWAY_API_BASE in the .sh wrappers.
 GCSWEB_BASE = os.environ.get(
     "GCSWEB_API_BASE",
-    "https://gcsweb-qe-private-deck-ci.apps.ci.l2s4.p1.openshiftapps.com",
+    "https://gcsweb-qe-private-deck-ci.apps.master.ci.devcluster.openshift.com",
 )
 DECK_VIEW_MARKER = "/view/gs/"
 

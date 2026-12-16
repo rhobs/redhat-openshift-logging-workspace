@@ -17,7 +17,7 @@ against the ART issue.
 |---|---|---|
 | `group` (required) | GROUP section | `logging-<major.minor>` (e.g. `logging-6.5`) — pass explicitly; the pipeline has a default and a configured allowlist |
 | `assembly` (required) | ASSEMBLY section | release version (e.g. `6.5.4`) |
-| `fbc-pullspecs` (required) | Build Information FBC block | **sorted, comma-delimited** (no spaces) list of the 8 exact pullspecs — the builds you tested, not floating tags |
+| `fbc-pullspecs` (required) | Build Information FBC block | **sorted, comma-delimited** (no spaces) list of ALL the exact pullspecs — one per operator per supported OCP (count varies by stream; e.g. 10 for logging 6.2 across 4.16–4.20) — the builds you tested, not floating tags |
 | `jira-bugs` (optional) | JIRA issues section | **sorted, comma-delimited** (no spaces) list of all issue keys (CVEs + Fixes together) |
 | `target-release-date` (optional) | issue due date / Release Date | `YYYY-MM-DD` |
 | `extra-image-nvrs` (optional) | Build Information extra-images block | the eventrouter NVR |
@@ -29,6 +29,7 @@ Omit optional parameters that do not apply.
 ```bash
 tkn pipeline start release-from-fbc \
   --namespace art-logging-tenant \
+  --use-param-defaults \
   --param group='logging-6.5' \
   --param assembly='6.5.4' \
   --param fbc-pullspecs='<sorted,comma-delimited pullspecs>' \
@@ -37,10 +38,18 @@ tkn pipeline start release-from-fbc \
   --param extra-image-nvrs='<eventrouter NVR>'
 ```
 
+`--use-param-defaults` is required (live-validated 2026-12-15 on 6.2.15): without
+it tkn interactively prompts for every parameter you did not pass, which hangs a
+non-interactive session.
+
 **Safety:**
 
 - `--param dry-run=true` gives a no-action preview (default `false`) — use it to validate
-  parameters before the real run.
+  parameters before the real run. The dry-run runs elliott's NVR validation against the
+  Konflux DB: it FAILS when a build lacks fresh DB records (observed during the
+  2026-12-13/14 registry outage — stale/missing records failed NVR validation; the
+  fresh Dec-14 builds resolved it). A dry-run NVR failure means the builds are not
+  ready, not that the parameters are wrong.
 - `--param test-mode=true` is different: it leaves the shipment MR in **draft** and skips
   automatic Shipment CI staging.
 - A normal (non-dry-run) run is configured to pass `--create-mr` — it has a **real shipment-MR

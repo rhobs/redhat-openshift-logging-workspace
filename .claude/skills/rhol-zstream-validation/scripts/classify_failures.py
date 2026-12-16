@@ -46,7 +46,8 @@ Usage: classify_failures.py <target> [options]
   --state-dir DIR   state directory (default: .zstream-validation)
   --no-recurrence   skip the prior-run history fetch (reads "unknown")
 
-Token (never echoed): ``$GCSWEB_API_TOKEN`` or ``$GCSWEB_API_TOKEN_FILE``
+Token (never echoed): ``$CI_API_TOKEN`` or ``$CI_API_TOKEN_FILE`` (the
+core-ci login token — the same one token that serves gangway and the deck)
 — without it the recurrence layer degrades to "unknown" and classification
 proceeds. Exit codes: 0 = report rendered, 1 = no collected inventories.
 """
@@ -573,11 +574,11 @@ def render_report(analysis):
 
 
 def _token_from_env():
-    """The gcsweb Bearer token from the environment, or None (never echoed)."""
-    token = os.environ.get("GCSWEB_API_TOKEN", "").strip()
+    """The CI Bearer token from the environment, or None (never echoed)."""
+    token = os.environ.get("CI_API_TOKEN", "").strip()
     if token:
         return token
-    path = os.environ.get("GCSWEB_API_TOKEN_FILE", "").strip()
+    path = os.environ.get("CI_API_TOKEN_FILE", "").strip()
     if path:
         try:
             with open(path) as f:
@@ -656,8 +657,8 @@ def main(argv=None):
     token = None if args.no_recurrence else _token_from_env()
     if token is None and not args.no_recurrence:
         print(
-            "classify_failures.py: no gcsweb token (GCSWEB_API_TOKEN or "
-            "GCSWEB_API_TOKEN_FILE) — recurrence will read unknown; "
+            "classify_failures.py: no CI token (CI_API_TOKEN or "
+            "CI_API_TOKEN_FILE) — recurrence will read unknown; "
             "classification proceeds",
             file=sys.stderr,
         )

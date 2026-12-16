@@ -23,7 +23,7 @@ gate, resume, failure handling).
 |---|---|---|---|
 | 0 | preflight | [scripts/preflight.sh](scripts/preflight.sh) | — |
 | 1 | target | ask the user for the z-stream (e.g. 6.2.14) | 1 |
-| 2 | builds | [scripts/find_fbc_builds.sh](scripts/find_fbc_builds.sh) `<target> [--package <pkg>]` | — |
+| 2 | builds | [scripts/find_fbc_builds.sh](scripts/find_fbc_builds.sh) `<target> [--package <pkg>] [--digests <d1,d2,...>]` | — |
 | 3 | compare | [scripts/compare_catalogs.sh](scripts/compare_catalogs.sh) `<target>` | — |
 | 4 | maxosv | [scripts/check_maxosv.py](scripts/check_maxosv.py) per package (wiring in orchestration.md) | — |
 | 5 | deploy *(optional)* | [scripts/cluster_setup/deploy.sh](scripts/cluster_setup/deploy.sh) `<target> --kubeconfig <path> [--package <pkg>]` | 2 (only when run) |
@@ -51,14 +51,17 @@ via [scripts/lib/state.py](scripts/lib/state.py):
 (`record` is silent — read back with `get`). Resume at the recorded phase;
 scripts are idempotent (`oc apply` re-applies safely); every halt records
 its failure point. Re-checks: Konflux login on resumed runs entering
-builds; CI-cluster token at collect start (the one mid-flow auth gate).
+builds; CI token at collect start (the one mid-flow auth gate). The CI
+token is the core-ci login token (`$CI_API_TOKEN`/`$CI_API_TOKEN_FILE`;
+`oc login https://api.master.ci.devcluster.openshift.com:6443 --web` then
+`oc whoami -t`) — one token serves gangway, gcsweb, and the deck.
 
 ## Constraints
 
 - Konflux tenant `art-logging-tenant` is strictly read-only — never mutate.
 - No auto-retrigger of CI, no auto-fix, no Jira/PR/comment writes without
   explicit user approval.
-- Token material (gangway token, SA keys) is never echoed; files gitignored.
+- Token material (CI token, SA keys) is never echoed; files gitignored.
 - Cluster mutations: IDMS / CatalogSource / Subscription / test namespaces
   only; the object list is printed before anything is applied; teardown is
   never automatic.

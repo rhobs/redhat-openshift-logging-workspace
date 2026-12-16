@@ -25,10 +25,11 @@
 # and stays tracked, so a later poll re-checks them all once gcsweb
 # recovers.
 #
-# Tokens (never echoed, never recorded in state): gangway —
-# $GANGWAY_API_TOKEN or $GANGWAY_API_TOKEN_FILE; gcsweb —
-# $GCSWEB_API_TOKEN or $GCSWEB_API_TOKEN_FILE (the fresh CI-cluster oc
-# token), defaulting to the gangway token when unset.
+# Token (never echoed, never recorded in state): $CI_API_TOKEN (the token
+# itself) or $CI_API_TOKEN_FILE (path to a file holding it) — the core-ci
+# login token (oc login
+# https://api.master.ci.devcluster.openshift.com:6443 --web; oc whoami -t).
+# ONE token serves gangway AND gcsweb (live-validated 2026-12-15).
 #
 # Exit codes: 0 = every run complete, 2 = at least one still running,
 # 1 = error (recorded under `failures`), 64 = usage.
@@ -36,7 +37,7 @@ set -euo pipefail
 
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE="$SKILL_DIR/scripts/lib/state.py"
-GANGWAY_API_BASE="${GANGWAY_API_BASE:-https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com}"
+GANGWAY_API_BASE="${GANGWAY_API_BASE:-https://gangway-ci.apps.master.ci.devcluster.openshift.com}"
 STATE_DIR="${ZSTREAM_STATE_DIR:-.zstream-validation}"
 GANGWAY_URL_INTERVAL="${GANGWAY_URL_INTERVAL:-15}"
 GANGWAY_URL_ATTEMPTS="${GANGWAY_URL_ATTEMPTS:-3}"
@@ -68,35 +69,23 @@ record_batch() {  # append the current batch to state (also used on the halt pat
 }
 
 token=""
-if [ -n "${GANGWAY_API_TOKEN:-}" ]; then
-    token="$GANGWAY_API_TOKEN"
-elif [ -n "${GANGWAY_API_TOKEN_FILE:-}" ]; then
-    if [ ! -r "$GANGWAY_API_TOKEN_FILE" ]; then
-        echo "gangway_poll.sh: GANGWAY_API_TOKEN_FILE is not readable: $GANGWAY_API_TOKEN_FILE" >&2
+if [ -n "${CI_API_TOKEN:-}" ]; then
+    token="$CI_API_TOKEN"
+elif [ -n "${CI_API_TOKEN_FILE:-}" ]; then
+    if [ ! -r "$CI_API_TOKEN_FILE" ]; then
+        echo "gangway_poll.sh: CI_API_TOKEN_FILE is not readable: $CI_API_TOKEN_FILE" >&2
         exit 1
     fi
-    token="$(tr -d '[:space:]' <"$GANGWAY_API_TOKEN_FILE")"
+    token="$(tr -d '[:space:]' <"$CI_API_TOKEN_FILE")"
 fi
 if [ -z "$token" ]; then
     cat >&2 <<'EOF'
-gangway_poll.sh: no gangway token.
-Set GANGWAY_API_TOKEN to your CI-cluster token (oc whoami -t, after
-oc login https://api.ci.l2s4.p1.openshiftapps.com:6443 --web), or
-GANGWAY_API_TOKEN_FILE to the path of a file containing it.
+gangway_poll.sh: no CI token.
+Set CI_API_TOKEN to your core-ci login token (oc whoami -t, after
+oc login https://api.master.ci.devcluster.openshift.com:6443 --web), or
+CI_API_TOKEN_FILE to the path of a file containing it.
 EOF
     exit 1
-fi
-# gcsweb wants the fresh CI-cluster oc token; default to the gangway token
-# (same cluster) when no separate one is given.
-gcsweb_token="$token"
-if [ -n "${GCSWEB_API_TOKEN:-}" ]; then
-    gcsweb_token="$GCSWEB_API_TOKEN"
-elif [ -n "${GCSWEB_API_TOKEN_FILE:-}" ]; then
-    if [ ! -r "$GCSWEB_API_TOKEN_FILE" ]; then
-        echo "gangway_poll.sh: GCSWEB_API_TOKEN_FILE is not readable: $GCSWEB_API_TOKEN_FILE" >&2
-        exit 1
-    fi
-    gcsweb_token="$(tr -d '[:space:]' <"$GCSWEB_API_TOKEN_FILE")"
 fi
 
 err_file="$(mktemp)"
@@ -196,12 +185,12 @@ while IFS=$'\x1f' read -r job exec_id last_status last_url last_errors; do
                     record_failure "cannot derive the gcsweb finished.json URL from job_url '$job_url' ($job)"
                     exit 1
                 fi
-                if ! authed_get "$finished_url" "$gcsweb_token"; then
+                if ! authed_get "$finished_url" "$token"; then
                     record_failure "curl GET failed for $finished_url ($job)"
                     exit 1
                 fi
                 if [ "$http_status" -eq 401 ] || [ "$http_status" -eq 403 ]; then
-                    record_failure "gcsweb rejected the CI token (HTTP $http_status) for $finished_url ($job) — refresh it with: oc login https://api.ci.l2s4.p1.openshiftapps.com:6443 --web"
+                    record_failure "gcsweb rejected the CI token (HTTP $http_status) for $finished_url ($job) — refresh it with: oc login https://api.master.ci.devcluster.openshift.com:6443 --web"
                     exit 1
                 fi
                 case "$http_status" in

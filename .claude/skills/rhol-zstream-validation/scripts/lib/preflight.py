@@ -44,7 +44,7 @@ import json
 import sys
 
 # Matrix order — the spec's auth-by-phase matrix columns: Konflux, quay,
-# prod registry, stage registry, CI login, gangway token, cluster. ``opm``
+# prod registry, stage registry, CI login, CI token, cluster. ``opm``
 # is tooling, not a credential: appended AFTER the matrix so the credential
 # order stays intact.
 PROBE_ORDER = (
@@ -80,15 +80,15 @@ REMEDIATIONS = {
     ),
     "ci": (
         "CI cluster: login missing or expired — "
-        "oc login https://api.ci.l2s4.p1.openshiftapps.com:6443 --web "
+        "oc login https://api.master.ci.devcluster.openshift.com:6443 --web "
         "(the token expires; it is re-checked when the collect phase starts "
         "— re-login is the one mid-flow auth gate)"
     ),
     "gangway": (
-        "gangway token: missing or rejected — log in to the CI cluster "
-        "(oc login https://api.ci.l2s4.p1.openshiftapps.com:6443 --web), "
-        "then set GANGWAY_API_TOKEN to the output of oc whoami -t, or put "
-        "that token in a file and set GANGWAY_API_TOKEN_FILE to its path. "
+        "CI token: missing or rejected — log in to the CI cluster "
+        "(oc login https://api.master.ci.devcluster.openshift.com:6443 --web), "
+        "then set CI_API_TOKEN to the output of oc whoami -t, or put "
+        "that token in a file and set CI_API_TOKEN_FILE to its path. "
         "It is your own CI token: any SSO user can trigger jobs, and it "
         "expires with the login"
     ),

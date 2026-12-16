@@ -18,8 +18,10 @@
 #               unknown target, never guess a name); this wrapper fires
 #               exactly what it is given.
 #
-# Token (never echoed, never recorded in state): $GANGWAY_API_TOKEN (the
-# token itself) or $GANGWAY_API_TOKEN_FILE (path to a file holding it).
+# Token (never echoed, never recorded in state): $CI_API_TOKEN (the token
+# itself) or $CI_API_TOKEN_FILE (path to a file holding it) — the core-ci
+# login token (oc login https://api.master.ci.devcluster.openshift.com:6443
+# --web; oc whoami -t), which also serves gcsweb and the deck.
 #
 # Per job: POST /v1/executions/<job-name> with the body
 # {"job_execution_type":"1"} (floating tags) or, with --pin-fbcs, the
@@ -38,7 +40,7 @@ set -euo pipefail
 
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE="$SKILL_DIR/scripts/lib/state.py"
-GANGWAY_API_BASE="${GANGWAY_API_BASE:-https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com}"
+GANGWAY_API_BASE="${GANGWAY_API_BASE:-https://gangway-ci.apps.master.ci.devcluster.openshift.com}"
 STATE_DIR="${ZSTREAM_STATE_DIR:-.zstream-validation}"
 # -m invocation: lib/http.py shadows the stdlib http package as a plain script.
 export PYTHONPATH="$SKILL_DIR${PYTHONPATH:+:$PYTHONPATH}"
@@ -89,21 +91,21 @@ abort() {  # abort <error-message>: record the failure AND any partial batch, th
 }
 
 token=""
-if [ -n "${GANGWAY_API_TOKEN:-}" ]; then
-    token="$GANGWAY_API_TOKEN"
-elif [ -n "${GANGWAY_API_TOKEN_FILE:-}" ]; then
-    if [ ! -r "$GANGWAY_API_TOKEN_FILE" ]; then
-        echo "gangway_trigger.sh: GANGWAY_API_TOKEN_FILE is not readable: $GANGWAY_API_TOKEN_FILE" >&2
+if [ -n "${CI_API_TOKEN:-}" ]; then
+    token="$CI_API_TOKEN"
+elif [ -n "${CI_API_TOKEN_FILE:-}" ]; then
+    if [ ! -r "$CI_API_TOKEN_FILE" ]; then
+        echo "gangway_trigger.sh: CI_API_TOKEN_FILE is not readable: $CI_API_TOKEN_FILE" >&2
         exit 1
     fi
-    token="$(tr -d '[:space:]' <"$GANGWAY_API_TOKEN_FILE")"
+    token="$(tr -d '[:space:]' <"$CI_API_TOKEN_FILE")"
 fi
 if [ -z "$token" ]; then
     cat >&2 <<'EOF'
-gangway_trigger.sh: no gangway token.
-Set GANGWAY_API_TOKEN to your CI-cluster token (oc whoami -t, after
-oc login https://api.ci.l2s4.p1.openshiftapps.com:6443 --web), or
-GANGWAY_API_TOKEN_FILE to the path of a file containing it.
+gangway_trigger.sh: no CI token.
+Set CI_API_TOKEN to your core-ci login token (oc whoami -t, after
+oc login https://api.master.ci.devcluster.openshift.com:6443 --web), or
+CI_API_TOKEN_FILE to the path of a file containing it.
 EOF
     exit 1
 fi

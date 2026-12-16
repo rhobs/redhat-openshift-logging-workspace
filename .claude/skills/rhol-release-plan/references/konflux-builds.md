@@ -54,12 +54,14 @@ Equivalent Konflux UI URLs (fallback or for handing the user a link; replace `X-
 3. **Pick the eventrouter candidate:** the most recent eventrouter release (found via the name
    filter above). Note the NVR for the eventrouter image from its release artifacts, e.g.
    `ose-logging-eventrouter-container-6.5.2-202608131800.p2.ge2c2ae9.assembly.stream.el9`.
-4. **Check the FBC builds** for the release (e.g. `fbc-logging-6.6`). Releases usually target
-   4 OCP versions and consist of two operators, so there are **two groups of four runs** per
-   release. The operators build independently — the four FBC builds for one operator may be older
-   than the other operator's four. Identify the latest successful **group of four runs** for each
-   operator. FBC component builds appear as snapshots named `fbc-logging-<X-Y>-<timestamp>-000`
-   (plus suffixed variants); each carries annotations `test.appstudio.openshift.io/result-image-url`
+4. **Check the FBC builds** for the release (e.g. `fbc-logging-6.6`). Each release targets one
+   FBC run per supported OCP version per operator — the count varies by stream (logging 6.2
+   covers 4.16–4.20, i.e. two groups of five runs / ten digests; older streams targeted four
+   OCPs / eight digests). The operators build independently — one operator's group may be
+   newer than the other's. Identify the latest successful **complete group** for each operator,
+   one run per OCP. FBC component builds appear as snapshots named `fbc-logging-<X-Y>-<timestamp>-000`
+   (plus suffixed variants like `...-000-qq` — legitimate, parse them like unsuffixed ones);
+   each carries annotations `test.appstudio.openshift.io/result-image-url`
    (e.g. `...art-fbc:cluster-logging-operator-fbc-6.5.4-20261109224212.ocp4.20`, which names the
    operator, the assembly, and the OCP version) and a `build-pipelinerun` label naming the
    component. List them chronologically:
@@ -69,9 +71,9 @@ Equivalent Konflux UI URLs (fallback or for handing the user a link; replace `X-
    `test.appstudio.openshift.io/result-image-digest` on the PipelineRun, and the same digest is
    carried on the build's snapshot alongside `result-image-url`
    (e.g. `sha256:ebf5812f36378b9eef6e3546e62d282fd81c60b8c0ab5aebecde7ff9733c234d`). Collect one
-   digest per PipelineRun in each operator's latest successful group of four.
-6. You now have one eventrouter image and **eight FBC image digests**. Append each digest to the
-   repository to form the full image name:
+   digest per PipelineRun in each operator's latest successful complete group.
+6. You now have one eventrouter image and **one FBC image digest per operator per OCP**. Append
+   each digest to the repository to form the full image name:
    `quay.io/redhat-user-workloads/ocp-art-tenant/art-fbc@sha256:ebf5812f36378b9eef6e3546e62d282fd81c60b8c0ab5aebecde7ff9733c234d`
 
    As a cross-check, `rhol-zstream-validation`'s
@@ -81,8 +83,19 @@ Equivalent Konflux UI URLs (fallback or for handing the user a link; replace `X-
 
 ## Gotchas
 
-- Never mix FBC runs from different "groups of four" — each operator's four runs must come from
-  the same latest successful group.
+- Never mix FBC runs from different groups — each operator's runs must come from the same
+  latest successful group. **Exception (live-validated 6.2.15):** a group deliberately completed
+  by an ART retrigger is legitimate — when one operator's group is missing one OCP's build, ART
+  can retrigger just that branch (e.g. retrigger run `2aq0ai` completed the loki 4.16 FBC at
+  16:46 while its batch-mates were built at ~09:30 the same day). Verify the retriggered run
+  carries the SAME operator NVR/assembly as the group before accepting it.
+- **Verifying digests on quay.io** (live-validated 2026-12-15): pull an anonymous bearer token
+  first — `curl 'https://quay.io/v2/auth?service=quay.io&scope=repository:redhat-user-workloads/ocp-art-tenant/art-fbc:pull'`
+  — then GET `https://quay.io/v2/redhat-user-workloads/ocp-art-tenant/art-fbc/manifests/sha256:<digest>`
+  with `Authorization: Bearer <token>` and `Accept: application/vnd.oci.image.manifest.v1+json`.
+  The path MUST include the `redhat-user-workloads/` namespace (the shorter `ocp-art-tenant/art-fbc`
+  path 404s). Fresh art-fbc copies lag the art-images pushes by a few minutes — an initial 404 on
+  a just-built digest is expected; retry before treating it as missing.
 - Never use a staging release that is older than the component builds it should contain.
 - FBC PipelineRuns are pruned quickly (only a handful retained) — read the digest from the
   results annotations while the runs are retained, or from the corresponding snapshots, which

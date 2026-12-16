@@ -30,7 +30,7 @@ CLI use (what ``find_fbc_builds.sh`` pipes the single read-only
 
     oc get snapshots -n art-logging-tenant -o json \\
         | python3 scripts/lib/fbc_builds.py --stream 6-2 [--target 6.2.14] \\
-            [--package cluster-logging-operator]
+            [--package cluster-logging-operator] [--digests <d1,d2,...>]
 
 Exit codes: 0 = gates passed (build list JSON on stdout); 1 = input error or
 no snapshots matched the stream; 2 = corroboration gate failed; 3 =
@@ -54,9 +54,14 @@ ANNOTATION_TARGET_BRANCH = "build.appstudio.redhat.com/target_branch"
 ANNOTATION_RESULT_IMAGE_URL = "test.appstudio.openshift.io/result-image-url"
 ANNOTATION_RESULT_IMAGE_DIGEST = "test.appstudio.openshift.io/result-image-digest"
 
-# fbc-logging-6-2-20261110-011839-000 -> stream 6-2, run_ts 20261110-011839
+# fbc-logging-6-2-20261110-011839-000 -> stream 6-2, run_ts 20261110-011839.
+# Konflux also mints suffixed variants within one batch (...-000-8m,
+# ...-000-qq — observed live on 6.7 and 6.2): legitimate snapshot names, so
+# the suffix must parse too; a strict anchor silently drops those branches'
+# newest builds and the completeness gate misreads them as stale.
 SNAPSHOT_NAME_RE = re.compile(
-    r"^fbc-logging-(?P<stream>\d+-\d+)-(?P<run_ts>\d{8}-\d{6})-(?P<seq>\d+)$"
+    r"^fbc-logging-(?P<stream>\d+-\d+)-(?P<run_ts>\d{8}-\d{6})-(?P<seq>\d+)"
+    r"(?:-(?P<suffix>[a-z0-9-]+))?$"
 )
 # art-logging-6.2-ocp-4.16-assembly-stream-fbc-cluster-logging-operator
 BRANCH_OCP_RE = re.compile(r"ocp-(?P<ocp>\d+\.\d+)")
@@ -217,9 +222,12 @@ def completeness_gate(builds, expected_ocp=None, window_hours=2.0, stale_days=3.
     ``package`` scopes the gate to one package's builds (a single-package
     z-stream): the result then covers only that package, and the other
     package's absence is not a completeness failure.
+
+    ``window_hours=None`` disables the batch-window check (pinned batches);
+    the missing-branch and stale checks still apply.
     """
     expected = expected_ocp if expected_ocp is not None else expected_ocp_set(builds)
-    window = timedelta(hours=window_hours)
+    window = timedelta(hours=window_hours) if window_hours is not None else None
     stale_cutoff = timedelta(days=stale_days)
     gate_packages = [package] if package is not None else list(PACKAGES)
     result = {}
@@ -231,7 +239,7 @@ def completeness_gate(builds, expected_ocp=None, window_hours=2.0, stale_days=3.
             outside_window = sorted(
                 b["ocp"]
                 for b in pkg_builds
-                if newest - _parse_run_ts(b["run_ts"]) > window
+                if window is not None and newest - _parse_run_ts(b["run_ts"]) > window
             )
             stale = sorted(
                 b["ocp"]
@@ -270,15 +278,18 @@ def duplicate_digest_notes(builds):
     return notes
 
 
-def _gate_stderr(builds, expected_ocp=None, package=None):
+def _gate_stderr(builds, expected_ocp=None, package=None, pinned=False):
     """Human-readable gate report on stderr; returns True when gates pass.
 
     ``expected_ocp`` (the raw-items OCP set) is passed straight through to
     ``completeness_gate``; None falls back to the parsed-builds set there.
     ``package`` scopes the completeness gate to one package (single-package
-    z-stream). A branch >stale_days behind is a dropped/stuck branch —
-    surfaced as a note, not blocking, even though it is also outside the
-    batch window.
+    z-stream). ``pinned`` waives the batch-window check only (a pinned batch
+    is a release-managed selection that legitimately spans waves — e.g. an
+    FBC group completed by a manual retrigger); the missing-branch and
+    corroboration checks still apply. A branch >stale_days behind is a
+    dropped/stuck branch — surfaced as a note, not blocking, even though it
+    is also outside the batch window.
     """
     ok = True
     for note in duplicate_digest_notes(builds):
@@ -287,7 +298,12 @@ def _gate_stderr(builds, expected_ocp=None, package=None):
         expected_ocp if expected_ocp is not None else expected_ocp_set(builds)
     )
     for package, res in sorted(
-        completeness_gate(builds, expected_ocp=expected_ocp, package=package).items()
+        completeness_gate(
+            builds,
+            expected_ocp=expected_ocp,
+            package=package,
+            window_hours=None if pinned else 2.0,
+        ).items()
     ):
         for ocp in res["missing"]:
             print(
@@ -334,6 +350,18 @@ def main(argv=None):
         help="scope the batch (and its gates) to ONE package, e.g. "
         "cluster-logging-operator — for single-package z-streams",
     )
+    parser.add_argument(
+        "--digests",
+        help="pin the batch to a comma-separated list of FBC digests "
+        "(bare sha256 hex or sha256:-prefixed) — the release's shipped "
+        "selection, e.g. the pullspecs pinned in the shipment MR. The "
+        "filter applies BEFORE the latest-per-branch reduction (a shipped "
+        "digest is not necessarily the branch's newest), and the "
+        "batch-window check is waived: pinned batches are release-managed "
+        "selections that legitimately span waves. Corroboration and "
+        "missing-branch checks still apply. An unmatched digest is a "
+        "deterministic halt, never a silent skip.",
+    )
     args = parser.parse_args(argv)
 
     if args.package is not None and args.package not in PACKAGES:
@@ -349,6 +377,47 @@ def main(argv=None):
     except json.JSONDecodeError as exc:
         print("fbc_builds: stdin is not valid JSON: %s" % exc, file=sys.stderr)
         return 1
+
+    # Expected-OCP set from the UNFILTERED items: a pinned batch missing a
+    # branch must fail the completeness gate, so the expected set may not
+    # shrink with the digest filter.
+    expected_ocp = ocp_set_from_items(data, args.stream, package=args.package)
+
+    if args.digests:
+        wanted = {
+            d.strip().removeprefix("sha256:")
+            for d in args.digests.split(",")
+            if d.strip()
+        }
+        if not wanted:
+            print("fbc_builds: --digests parsed to an empty set", file=sys.stderr)
+            return 1
+        seen = set()
+        kept = []
+        for item in data.get("items", []):
+            annotations = (item.get("metadata") or {}).get("annotations") or {}
+            digest = (annotations.get(ANNOTATION_RESULT_IMAGE_DIGEST) or "").removeprefix(
+                "sha256:"
+            )
+            if digest in wanted:
+                kept.append(item)
+                seen.add(digest)
+        unmatched = sorted(wanted - seen)
+        if unmatched:
+            print(
+                "fbc_builds: %d requested digest(s) not found among stream %s "
+                "snapshots: %s — wrong stream, pruned retention, or a typo"
+                % (len(unmatched), args.stream, ", ".join(unmatched)),
+                file=sys.stderr,
+            )
+            return 1
+        data = {"items": kept}
+        print(
+            "pin: --digests — batch pinned to %d digest(s); batch-window check "
+            "waived (corroboration and missing-branch checks still apply)"
+            % len(wanted),
+            file=sys.stderr,
+        )
 
     builds = parse_snapshots(data, args.stream)
     if not builds:
@@ -406,8 +475,10 @@ def main(argv=None):
                     )
             return 2
 
-    expected_ocp = ocp_set_from_items(data, args.stream, package=args.package)
-    if not _gate_stderr(builds, expected_ocp=expected_ocp, package=args.package):
+    if not _gate_stderr(
+        builds, expected_ocp=expected_ocp, package=args.package,
+        pinned=bool(args.digests),
+    ):
         return 3
 
     packages = ", ".join(

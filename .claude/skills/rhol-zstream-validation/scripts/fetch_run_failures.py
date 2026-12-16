@@ -33,9 +33,10 @@ Usage: fetch_run_failures.py <target> [options]
 Reads the current execution batch from the state's ``gangway`` key (a list
 of batches; the current batch is the LAST one) and collects every entry
 with ``complete: true``. Job and build IDs are derived from the entry's
-deck ``job_url``. Token (never echoed): ``$GCSWEB_API_TOKEN`` or
-``$GCSWEB_API_TOKEN_FILE`` — a fresh CI-cluster oc token
-(``oc login https://api.ci.l2s4.p1.openshiftapps.com:6443 --web``).
+deck ``job_url``. Token (never echoed): ``$CI_API_TOKEN`` or
+``$CI_API_TOKEN_FILE`` — the core-ci login token
+(``oc login https://api.master.ci.devcluster.openshift.com:6443 --web``;
+``oc whoami -t``), the same one token that serves gangway and the deck.
 
 Exit codes: 0 = every completed run collected, 1 = error (recorded under
 the state's ``failures`` key).
@@ -415,18 +416,23 @@ def _authenticated_fetch(token):
 
 
 def _token_from_env():
-    """The gcsweb Bearer token from the environment, or None (never echoed)."""
-    token = os.environ.get("GCSWEB_API_TOKEN", "").strip()
+    """The CI Bearer token from the environment, or None (never echoed).
+
+    One core-ci login token serves gangway, gcsweb, and the deck:
+    $CI_API_TOKEN (the token itself) or $CI_API_TOKEN_FILE (a file holding
+    it).
+    """
+    token = os.environ.get("CI_API_TOKEN", "").strip()
     if token:
         return token
-    path = os.environ.get("GCSWEB_API_TOKEN_FILE", "").strip()
+    path = os.environ.get("CI_API_TOKEN_FILE", "").strip()
     if path:
         try:
             with open(path) as f:
                 token = f.read().strip()
         except OSError as exc:
             print(
-                "fetch_run_failures.py: GCSWEB_API_TOKEN_FILE is not "
+                "fetch_run_failures.py: CI_API_TOKEN_FILE is not "
                 "readable: %s (%s)" % (path, exc),
                 file=sys.stderr,
             )
@@ -451,10 +457,11 @@ def main(argv=None):
     token = _token_from_env()
     if token is None:
         print(
-            "fetch_run_failures.py: no gcsweb token. Set GCSWEB_API_TOKEN to "
-            "a fresh CI-cluster oc token (oc login "
-            "https://api.ci.l2s4.p1.openshiftapps.com:6443 --web; oc whoami "
-            "-t), or GCSWEB_API_TOKEN_FILE to a file containing it.",
+            "fetch_run_failures.py: no CI token. Set CI_API_TOKEN to "
+            "your core-ci login token (oc login "
+            "https://api.master.ci.devcluster.openshift.com:6443 --web; "
+            "oc whoami -t), or CI_API_TOKEN_FILE to a file containing it. "
+            "The same one token serves gangway and the deck.",
             file=sys.stderr,
         )
         return 1

@@ -56,7 +56,7 @@ Notes:
 
 - Job names are the full prow names as they appear in the runbook (and in the
   deck URL path,
-  `https://qe-private-deck-ci.apps.ci.l2s4.p1.openshiftapps.com/view/gs/qe-private-deck/logs/<job>/<build-id>`).
+  `https://qe-private-deck-ci.apps.master.ci.devcluster.openshift.com/view/gs/qe-private-deck/logs/<job>/<build-id>`).
   Gangway fires them verbatim — do not abbreviate, reorder, or "normalize" them.
 - Job count varies by version — the runbook lists three per version for
   6.0/6.2/6.5/6.6, plus the two new-E2E-repo jobs for 6.6; never assume a count

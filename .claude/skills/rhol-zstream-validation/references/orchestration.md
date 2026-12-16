@@ -75,7 +75,7 @@ safe to re-run: `oc apply` re-applies idempotently, stage extraction
   at minimum its Konflux probe).
 - **CI-cluster oc token** (expires) — re-check at the start of `collect`,
   the one mid-flow auth gate: if expired, ask the user to re-login
-  (`oc login https://api.ci.l2s4.p1.openshiftapps.com:6443 --web` — one
+  (`oc login https://api.master.ci.devcluster.openshift.com:6443 --web` — one
   click with live browser SSO), then continue.
 
 **Failure handling** (non-auth runtime errors):
@@ -109,7 +109,7 @@ run before anything else, so the launched flow runs autonomously until the
 next human gate. One cheap live probe per credential (Konflux `oc whoami`,
 read-only tenant; a manifest fetch per registry — podman reads auth.json
 itself, so credential material never appears in process arguments; the
-gangway token against the unfiltered `GET /v1/executions`, where the
+CI token against the unfiltered `GET /v1/executions`, where the
 500-buffer response is the success signal and 401/403 the failure; the
 CI-cluster oc token through its kubeconfig context; `oc get clusterversion`
 on the cluster once a kubeconfig exists) plus ONE tooling probe: `opm`
@@ -179,6 +179,23 @@ package's builds — which naturally scopes compare, maxosv, and deploy.
 The excluded package is named in a scope note, never silently dropped.
 When the rest of the stream lands, re-run without the flag to validate
 both packages.
+
+**`--digests` pin** (release-managed selections): the assembly conveyor
+keeps minting newer operator-identical FBC builds every ~2h after the
+release cutoff, so "latest per branch" drifts away from what is actually
+shipping — and a shipped group may legitimately span waves (e.g. an FBC
+group completed by a manual retrigger, hours after its batch-mates).
+Whenever the batch to validate is the release's pinned selection — the
+release-agent flow, where the digests come from the shipment MR or ART
+ticket and the CI jobs are already pinned to them — pass `--digests
+<d1,d2,...>` (bare sha256 hex or `sha256:`-prefixed, comma-separated).
+The filter applies BEFORE the latest-per-branch reduction (a shipped
+digest is not necessarily its branch's newest), the batch-window sub-check
+is waived while the missing-branch and corroboration checks still apply
+(the expected-OCP set is derived from the UNFILTERED snapshot list, so a
+forgotten branch still fails the gate), and an unmatched digest is a
+deterministic halt, never a silent skip. Record the pin decision in
+`gates` (why the batch is mixed-wave and where the digests came from).
 
 Build topology: per-(package, OCP) branches for BOTH packages
 (`cluster-logging-operator`, `loki-operator` — ten for a five-OCP stream,
@@ -370,7 +387,7 @@ execution_id, job_status, job_url, complete}` batch to `gangway` (list of
 batches; current = last).
 `job_url` is empty
 in the POST response — the poll resolves it. Token from
-`$GANGWAY_API_TOKEN`/`$GANGWAY_API_TOKEN_FILE`, never echoed. A mid-loop
+`$CI_API_TOKEN`/`$CI_API_TOKEN_FILE`, never echoed. A mid-loop
 failure records the PARTIAL batch first (entries carry `complete: false`)
 — a re-run RE-FIRES those jobs; check the deck for orphaned runs before
 retrying.
@@ -378,12 +395,14 @@ retrying.
 **Poll** — [scripts/gangway_poll.sh](../scripts/gangway_poll.sh)
 `<target>`: GETs `/v1/executions/<id>` per execution (bounded ~15 s retry
 while `job_url` is still empty), and for terminal statuses fetches
-`finished.json` via gcsweb (a **CI-cluster oc token**:
-`$GCSWEB_API_TOKEN`/`$GCSWEB_API_TOKEN_FILE` — `oc --context <ci-context>
-whoami -t`. Do NOT rely on the gangway-token fallback: the
-`qe-private-deck` bucket is private and the gangway token cannot read it —
-the poll's finished.json fetches then fail until the gcsweb-error limit
-halts it) and applies [scripts/lib/gangway.py](../scripts/lib/gangway.py)'s
+`finished.json` via gcsweb (the **core-ci login token**:
+`$CI_API_TOKEN`/`$CI_API_TOKEN_FILE` — `oc whoami -t` after
+`oc login https://api.master.ci.devcluster.openshift.com:6443 --web`.
+ONE token serves gangway, gcsweb, and the deck — live-validated
+2026-12-15: a user core-ci token read both gangway and the private
+`qe-private-deck` bucket; if gcsweb ever rejects it, the per-entry
+`gcsweb_errors` counter catches it) and applies
+[scripts/lib/gangway.py](../scripts/lib/gangway.py)'s
 `is_run_complete(gangway_status, finished_json_ok, finished_body)` (also
 importable: `extract_execution`, `finished_json_url`): a run is complete
 only when the terminal-only
@@ -430,7 +449,8 @@ is best-effort enrichment — a case without reachable evidence keeps its
 entry flagged `evidence: unavailable`, never dropped. Every fetch is
 content-sniffed: a build log returning an HTML listing HALTS collection
 (inventory-bearing); a junit that does is a miss. Token via
-`$GCSWEB_API_TOKEN`/`$GCSWEB_API_TOKEN_FILE`, never echoed.
+`$CI_API_TOKEN`/`$CI_API_TOKEN_FILE`, never echoed — the same one
+core-ci login token the poll and trigger use.
 
 **Classify** — [scripts/classify_failures.py](../scripts/classify_failures.py)
 `<target>` (options `--state-dir`, `--no-recurrence`): signature rules,

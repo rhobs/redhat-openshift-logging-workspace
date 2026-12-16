@@ -134,7 +134,9 @@ This stage is `rhol-release-plan`'s steps 6b → 6c → 6d, in order:
   `python3 .claude/skills/rhol-release-day/scripts/compare_release_notes.py --advisory .release-agent/<version>-mr.json --pr <number>`.
   Missing PR → report that docs should be pinged (John Wilkins); never
   ping automatically.
-- **Inputs:** version; gangway token for CI. The sub-skill's deploy phase
+- **Inputs:** version; CI token for gangway (`$CI_API_TOKEN` /
+  `$CI_API_TOKEN_FILE` — the core-ci login token, same one token that
+  serves gcsweb and the deck). The sub-skill's deploy phase
   is **optional** — the CI jobs deploy the product on their own clusters,
   so release validation normally skips the manual deploy (the skip is
   recorded in the sub-skill's `gates`) and goes straight to CI.
