@@ -45,7 +45,7 @@ The ClusterLogForwarder CR defines which logs are collected. The collector (Vect
 ### Collector Deployment
 
 21. The collector is deployed as a DaemonSet when collecting node-level logs (application, infrastructure, audit). `[GA]`
-22. The collector is deployed as a Deployment when acting as a receiver only (no node-level collection). `[GA]`
+22. The collector is deployed as a Deployment when acting as a receiver only (no node-level collection); receiver-only Deployments no longer require the `logging.openshift.io/dev-preview-enable-collector-as-deployment` annotation, which is removed. `[PLANNED: LOG-10804]` — the permission and grant implications are specified in `what/collector-permissions.md`.
 23. Collector resource requests/limits (CPU, memory) are configurable via `spec.collector.resources`. `[GA]`
 24. Collector supports `nodeSelector`, `tolerations`, and `affinity` for scheduling. `[GA]` (affinity new in 6.3)
 25. Collector log level is configurable. `[GA]`
@@ -53,6 +53,7 @@ The ClusterLogForwarder CR defines which logs are collected. The collector (Vect
 27. Collector supports `terminationGracePeriodSeconds`. `[GA]`
 28. Collector supports `networkPolicy` configuration. `[GA]`
 29. `managementState` can be set to `Unmanaged` to prevent the operator from reconciling the collector. `[GA]`
+30. A receiver-only collector Deployment's replica count can be adjusted directly on the Deployment (e.g. `kubectl scale`) and is preserved across reconciles; the operator's default applies only when the Deployment is first created. `[PLANNED: LOG-10804]`
 
 ### Log File Metric Exporter
 
