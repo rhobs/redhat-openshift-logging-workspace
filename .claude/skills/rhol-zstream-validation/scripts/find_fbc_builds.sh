@@ -2,12 +2,25 @@
 # Discover the FBC builds of a logging z-stream from Konflux snapshots.
 #
 # Usage: find_fbc_builds.sh <logging-version> [--package <package>]
+#                           [--digests <d1,d2,...>]
 #                        (e.g. 6.2.14, or 6.2.15 --package cluster-logging-operator)
 #
 # --package scopes the batch (and its corroboration/completeness gates) to
 # ONE package — for single-package z-streams where the other package has no
 # builds at the target version. The recorded batch then contains only the
 # scoped package's builds, which naturally scopes compare/maxosv/deploy.
+#
+# --digests pins the batch to a comma-separated list of FBC digests (bare
+# sha256 hex or sha256:-prefixed) — the release's SHIPPED selection, e.g.
+# the pullspecs pinned in the shipment MR or ART ticket. Use this whenever
+# the batch to validate is a release-managed selection rather than
+# branch-latest: the assembly conveyor keeps minting newer operator-identical
+# FBC builds every ~2h after the release cutoff, so "latest per branch"
+# drifts away from what is actually shipping. The filter applies before the
+# latest-per-branch reduction; the batch-window check is waived (a pinned
+# group legitimately spans waves — e.g. one completed by a retrigger), while
+# corroboration and missing-branch checks still apply. An unmatched digest
+# is a deterministic halt, never a silent skip.
 #
 # Runs exactly ONE read-only command against the Konflux tenant
 # (`oc get snapshots -n art-logging-tenant` — the tenant is strictly
@@ -33,7 +46,7 @@ KONFLUX_SERVER="https://api.kflux-ocp-p01.7ayg.p1.openshiftapps.com:6443"
 # Shared context resolver (see the comment in lib/oc_context.sh).
 . "$SKILL_DIR/scripts/lib/oc_context.sh"
 
-version="${1:?usage: find_fbc_builds.sh <logging-version> [--package <package>] (e.g. 6.2.14)}"
+version="${1:?usage: find_fbc_builds.sh <logging-version> [--package <package>] [--digests <d1,d2,...>] (e.g. 6.2.14)}"
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "find_fbc_builds.sh: version must look like 6.2.14 (got '$version')" >&2
     exit 2
@@ -41,15 +54,20 @@ fi
 shift
 
 package=""
+digests=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --package)
             package="${2:?--package needs cluster-logging-operator|loki-operator}"
             shift 2
             ;;
+        --digests)
+            digests="${2:?--digests needs a comma-separated digest list}"
+            shift 2
+            ;;
         *)
             echo "find_fbc_builds.sh: unknown argument: $1" >&2
-            echo "usage: find_fbc_builds.sh <logging-version> [--package <package>]" >&2
+            echo "usage: find_fbc_builds.sh <logging-version> [--package <package>] [--digests <d1,d2,...>]" >&2
             exit 2
             ;;
     esac
@@ -61,6 +79,9 @@ fi
 PY_PACKAGE_ARGS=()
 if [ -n "$package" ]; then
     PY_PACKAGE_ARGS=(--package "$package")
+fi
+if [ -n "$digests" ]; then
+    PY_PACKAGE_ARGS+=(--digests "$digests")
 fi
 # Snapshot names carry the stream with dashes: 6.2.14 -> fbc-logging-6-2-*
 stream="${version%.*}"

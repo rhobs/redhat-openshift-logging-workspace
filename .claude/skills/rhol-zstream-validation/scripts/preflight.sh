@@ -8,7 +8,7 @@
 #
 # One cheap live probe per credential: Konflux `oc whoami` (read-only
 # tenant), a manifest fetch per registry (podman reads auth.json itself —
-# credential material never appears in process arguments), the gangway token
+# credential material never appears in process arguments), the CI token
 # against the unfiltered GET /v1/executions (a working token gets the
 # 500-buffer response — the verdict comes from classify_gangway_response,
 # never the status code alone), the CI-cluster oc token (through its
@@ -28,15 +28,15 @@
 # validated here AND re-checked when the collect phase starts (the
 # orchestrator's job); its re-login is the one mid-flow auth human gate.
 #
-# Token hygiene: the gangway token is read from $GANGWAY_API_TOKEN or
-# $GANGWAY_API_TOKEN_FILE, passed to curl via a config on stdin, and never
+# Token hygiene: the CI token is read from $CI_API_TOKEN or
+# $CI_API_TOKEN_FILE, passed to curl via a config on stdin, and never
 # echoed or recorded.
 set -euo pipefail
 
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GANGWAY_API_BASE="${GANGWAY_API_BASE:-https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com}"
+GANGWAY_API_BASE="${GANGWAY_API_BASE:-https://gangway-ci.apps.master.ci.devcluster.openshift.com}"
 KONFLUX_SERVER="https://api.kflux-ocp-p01.7ayg.p1.openshiftapps.com:6443"
-CI_SERVER="https://api.ci.l2s4.p1.openshiftapps.com:6443"
+CI_SERVER="https://api.master.ci.devcluster.openshift.com:6443"
 # Manifest-fetch probe images (no layers pulled). quay.io pulls are
 # anonymous (art-fbc works anonymously — see references/gotchas.md); the
 # Red Hat registries require a login, so those probes validate the stored
@@ -125,10 +125,10 @@ gangway_verdict() {
     fi
 }
 gangway_token=""
-if [ -n "${GANGWAY_API_TOKEN:-}" ]; then
-    gangway_token="$GANGWAY_API_TOKEN"
-elif [ -n "${GANGWAY_API_TOKEN_FILE:-}" ] && [ -r "$GANGWAY_API_TOKEN_FILE" ]; then
-    gangway_token="$(tr -d '[:space:]' <"$GANGWAY_API_TOKEN_FILE")"
+if [ -n "${CI_API_TOKEN:-}" ]; then
+    gangway_token="$CI_API_TOKEN"
+elif [ -n "${CI_API_TOKEN_FILE:-}" ] && [ -r "$CI_API_TOKEN_FILE" ]; then
+    gangway_token="$(tr -d '[:space:]' <"$CI_API_TOKEN_FILE")"
 fi
 if [ -z "$gangway_token" ]; then
     result[gangway]=false

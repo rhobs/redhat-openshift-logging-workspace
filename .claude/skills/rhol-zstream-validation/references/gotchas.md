@@ -39,13 +39,26 @@ which avoid tag listing entirely.
 
 ## Gangway API quirks
 
-Endpoint `gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions`, with
-the user's own CI-cluster token (`oc whoami -t`) as the Bearer token — any
-SSO user may trigger jobs, so no shared service-account token is needed.
-Test Platform moves gangway to core-ci on 2026-12-11; if this endpoint
-stops answering after that date, check the #announce-testplatform channel
-for the new one rather than guessing. Quirks:
+Endpoint `gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions`, with
+the user's own core-ci token (`oc whoami -t` after logging in to the core-ci
+cluster, `oc login https://api.master.ci.devcluster.openshift.com:6443 --web`)
+as the Bearer token — any SSO user may trigger jobs, so no shared
+service-account token is needed. Quirks:
 
+- **Tokens must come from a core-ci login** (live-validated 2026-12-15). The
+  CI token is the user's own core-ci login token (`oc login
+  https://api.master.ci.devcluster.openshift.com:6443 --web`; `oc whoami -t`)
+  — ONE token serves gangway, gcsweb, and the deck. A token from any other
+  cluster (or an expired one) is rejected: the oauth proxy answers **403 with
+  an HTML "Log In" page** (no `grpc-message` header) — treat 403+HTML as a
+  wrong/expired token, not an endpoint outage. The console
+  (`https://console.core.ci.openshift.org/`) and API
+  (`api.master.ci.devcluster.openshift.com`) hosts are two names for the same
+  cluster. The core-ci kubeconfig context must be visible to the ambient
+  `KUBECONFIG` for the preflight CI probe (`oc` merges colon-separated paths,
+  e.g. `KUBECONFIG=~/.kube/config:~/.kube/core-ci.kubeconfig`). If the
+  endpoints ever move again, check the #announce-testplatform channel rather
+  than guessing.
 - **`job_url` is empty in the POST response.** Poll
   `GET /v1/executions/<id>` ~15 s later to obtain it.
 - **`job_status` is terminal-only.** It stays PENDING for the whole multi-hour
@@ -59,17 +72,19 @@ for the new one rather than guessing. Quirks:
   unfiltered listing is simply too large). It is the expected success signal
   for token validation; 401/403 is the auth failure.
 - **POST shape: job name in the URL path, body exactly
-  `{"job_execution_type":"1"}`.** The Z-stream QE Testing runbook documents
-  the trigger as `POST /v1/executions/${PROW_JOB_NAME}` with that body —
-  a human-written procedure, not a live-validated one: on the first live
-  trigger, confirm the execution id comes back, then drop this note. A
+  `{"job_execution_type":"1"}`** (live-validated on core-ci 2026-12-15, three
+  jobs, execution ids returned; the custom-FBC `pod_spec_options.envs` payload
+  with `MULTISTAGE_PARAM_OVERRIDE_LOGGING_CLO_CUSTOM_ART_FBC` and
+  `MULTISTAGE_PARAM_OVERRIDE_LOGGING_LOKI_CUSTOM_ART_FBC` is likewise
+  live-validated — the response echoes the envs back under
+  `pod_spec_options`, and `job_status` reads `TRIGGERED` on acceptance). A
   wrong shape fails loudly, never silently: a non-2xx POST, or a 2xx whose
   response carries no execution id (`fields: no execution id in response`).
 
 ## gcsweb returns HTTP 200 + HTML directory listing for nonexistent objects
 
 The gcsweb proxy
-(`gcsweb-qe-private-deck-ci.apps.ci.l2s4.p1.openshiftapps.com/gcs/qe-private-deck/...`)
+(`gcsweb-qe-private-deck-ci.apps.master.ci.devcluster.openshift.com/gcs/qe-private-deck/...`)
 serves an HTML **directory listing with HTTP 200** for nonexistent objects — a
 mistyped filename silently returns a listing page instead of an error. Never
 trust status codes: content-sniff every response. JSON must start with `{`,

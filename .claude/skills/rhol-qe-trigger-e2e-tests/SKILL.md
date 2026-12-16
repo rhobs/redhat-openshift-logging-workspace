@@ -5,7 +5,7 @@ description: >
   (prow jobs) for a Red Hat OpenShift Logging release verification — e.g. "trigger the
   e2e jobs for 6.5", "run the release e2e tests", "kick off QE integration for 6.6".
   Authenticates to the CI cluster via CLI only (no console/SSO interaction), obtains
-  the GANGWAY API token, triggers the matching prow jobs through the gangway API,
+  the CI token, triggers the matching prow jobs through the gangway API,
   resolves each job's URL, and reports job IDs and URLs in a table.
 ---
 
@@ -35,7 +35,7 @@ the job names are unknown for that stream — do not guess or construct job name
 
 - **Never interact with the web console or SSO.** Every manual step that mentions the
   console has a CLI equivalent in this skill — use it.
-- **Never print or persist the GANGWAY token** in files, reports, or command output
+- **Never print or persist the CI token** in files, reports, or command output
   shown to the user beyond what `oc`/`curl` inherently display. Keep it in a shell
   variable for the session only.
 - **Triggering jobs is an outward-facing action.** Before the first POST, state which
@@ -45,14 +45,11 @@ the job names are unknown for that stream — do not guess or construct job name
 ## Prerequisites
 
 - `oc` — authenticated (or authable) against the CI cluster
-  `api.ci.l2s4.p1.openshiftapps.com` as the user's own Red Hat SSO identity. Any SSO
-  user can trigger jobs through gangway with their own token; no shared secret or
-  group membership is needed
+  `api.master.ci.devcluster.openshift.com` as the user's own Red Hat SSO identity.
+  Any SSO user can trigger jobs through gangway with their own token; no shared
+  secret or group membership is needed
   ([CI docs](https://docs.ci.openshift.org/how-tos/triggering-prowjobs-via-rest/)).
 - `curl`, `jq`
-- Test Platform is moving gangway from app.ci to core-ci on 2026-12-11. If the CI
-  login or the gangway URL below stops working after that date, check the
-  #announce-testplatform channel for the new endpoints; do not guess them.
 
 ## Instructions
 
@@ -65,13 +62,14 @@ CLI avenue to find a working login yourself before asking the user for anything.
    ```sh
    oc whoami --show-server 2>/dev/null
    ```
-   If the server is `https://api.ci.l2s4.p1.openshiftapps.com:6443` and `oc whoami`
-   succeeds, use it as-is.
+   If the server is `https://api.master.ci.devcluster.openshift.com:6443` and `oc
+   whoami` succeeds, use it as-is.
 2. If logged into a different cluster or not logged in, look for a CI login the user
    may already have: a kubeconfig context for the CI cluster
-   (`oc config get-contexts -o name | grep api-ci-l2s4`), or a kubeconfig file whose
-   `server:` points at `api.ci.l2s4.p1.openshiftapps.com` (e.g.
-   `grep -l "ci.l2s4.p1" ~/.kube/*`, and known workspace files like `art.kubeconfig`).
+   (`oc config get-contexts -o name | grep master-ci`), or a kubeconfig file whose
+   `server:` points at `api.master.ci.devcluster.openshift.com` (e.g.
+   `grep -l "master.ci.devcluster" ~/.kube/*`, and known workspace files like
+   `art.kubeconfig`).
    For each candidate, try:
    ```sh
    oc --context <context> whoami      # or: KUBECONFIG=<path> oc whoami
@@ -80,17 +78,17 @@ CLI avenue to find a working login yourself before asking the user for anything.
    `KUBECONFIG` in Step 1.
 3. Only if no candidate works (CI login tokens expire, so an old login often fails
    with `Unauthorized`), ask the user to log in themselves in this session:
-   > Please type `! oc login --web https://api.ci.l2s4.p1.openshiftapps.com:6443`
+   > Please type `! oc login --web https://api.master.ci.devcluster.openshift.com:6443`
    > (it opens your browser for Red Hat SSO — the one manual step that has no
    > CLI-only source).
    Then redo item 1. Do not attempt to guess or reuse tokens found elsewhere on disk.
 
-### Step 1 — Get the GANGWAY token
+### Step 1 — Get the CI token
 
-The token is the user's own CI login token:
+The token is the user's own core-ci login token (one token serves gangway, gcsweb, and the deck):
 
 ```sh
-GANGWAY_API_TOKEN=$(oc whoami -t)   # with the --context or KUBECONFIG from Step 0
+CI_API_TOKEN=$(oc whoami -t)   # with the --context or KUBECONFIG from Step 0
 ```
 
 - Verify it is non-empty before continuing; abort with a clear message if it is.
@@ -98,13 +96,13 @@ GANGWAY_API_TOKEN=$(oc whoami -t)   # with the --context or KUBECONFIG from Step
   it asks for an execution ID that does not exist, so no job starts.
   ```sh
   curl -sS -o /dev/null -D - \
-    -H "Authorization: Bearer ${GANGWAY_API_TOKEN}" \
-    "https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/00000000-0000-0000-0000-000000000000" \
+    -H "Authorization: Bearer ${CI_API_TOKEN}" \
+    "https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions/00000000-0000-0000-0000-000000000000" \
     | grep -i -E '^(HTTP|grpc-message)'
   ```
   A `grpc-message: ... not found` header means gangway accepted the token. HTTP 403
-  with no `grpc-message` (the body is an HTML "Log In" page) means it did not: redo
-  Step 0, item 3.
+  with no `grpc-message` (the body is an HTML "Log In" page) means it did not — the
+  token is from the wrong cluster or expired: redo Step 0, item 3.
 
 ### Step 2 — Trigger the jobs
 
@@ -118,8 +116,8 @@ job to exact candidate builds).
 curl -sS -X POST \
   -d '{"job_execution_type": "1"}' \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer ${GANGWAY_API_TOKEN}" \
-  "https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/${PROW_JOB_NAME}"
+  -H "Authorization: Bearer ${CI_API_TOKEN}" \
+  "https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions/${PROW_JOB_NAME}"
 ```
 
 **Custom ART FBC** — use when the user asks to test specific builds (e.g. a
@@ -140,8 +138,8 @@ JSON_PAYLOAD=$(jq -n \
 curl -sS -X POST \
   -d "${JSON_PAYLOAD}" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer ${GANGWAY_API_TOKEN}" \
-  "https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/${PROW_JOB_NAME}"
+  -H "Authorization: Bearer ${CI_API_TOKEN}" \
+  "https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions/${PROW_JOB_NAME}"
 ```
 
 - Only the two documented env-var keys above exist — do not invent others;
@@ -151,7 +149,7 @@ curl -sS -X POST \
   OCP's FBCs to use rather than guessing.
 
 - Trigger jobs one at a time and record each response (job_id, job_url).
-- Run these from a single shell session so `GANGWAY_API_TOKEN` stays in scope; re-run
+- Run these from a single shell session so `CI_API_TOKEN` stays in scope; re-run
   Step 1 if the session was reset.
 - If a POST returns HTTP 403 with an HTML "Log In" page, the token has expired — redo
   Steps 0–1.
@@ -165,8 +163,8 @@ If a response has an empty `job_url`, fetch it by job_id:
 
 ```sh
 curl -sS -X GET \
-  -H "Authorization: Bearer ${GANGWAY_API_TOKEN}" \
-  "https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/${job_id}"
+  -H "Authorization: Bearer ${CI_API_TOKEN}" \
+  "https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions/${job_id}"
 ```
 
 Parse the `job_url` from the response.
@@ -222,10 +220,6 @@ custom-FBC mode. Pin per-OCP pullspecs matching each job; digest form is exact.
   background; this skill is CLI-only.
 - **Writing the token to a file** — keep `$(oc whoami -t)` in a shell variable; never
   write it to a file or echo it into a report.
-- **Using the shared service-account token** — `oc -n ocp-qe-logging-team extract
-  secret/api-token-secret` is Forbidden: that secret was retired in the Nov 2026
-  gangway token rotation, and its replacement is readable only by the
-  `ocp-qe-logging-team` Rover group. The user's own token is all gangway needs.
 - **Retrying non-infra failures** — only infra/provisioning-looking failures warrant a
   re-trigger; auth errors mean the token is stale, and 4xx validation errors mean the
   job name is wrong (check the table).
