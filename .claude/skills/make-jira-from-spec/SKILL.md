@@ -28,8 +28,12 @@ estimates every item.
 | SP field | `customfield_10028` |
 | Max story points | 5 (split if above) |
 | Components | `Log Collection` or `Log Storage` (Step 2) |
-| CLI tool | `acli` |
-| Custom field writes | Jira REST API with `$JIRA_USER` and `$JIRA_TOKEN` |
+| Jira tools | Atlassian MCP server (`mcp__atlassian__*`) |
+| Cloud ID | `redhat.atlassian.net` |
+
+## Dependencies
+
+- **Atlassian MCP server** — the `atlassian` plugin or the claude.ai Atlassian connector; either provides the Jira tools named here as `mcp__atlassian__*` (the prefix differs by install). If neither is connected, tell the user and pause.
 
 ## Step 1: Gather Spec Changes
 
@@ -131,12 +135,11 @@ spec changes (handled in Step 6).
 
 The Feature may need its description updated, but Stories
 cannot be created directly under a Feature — they need an
-Epic parent. Search the Feature's existing children for a
-matching Epic:
-
-```bash
-acli jira workitem search --jql 'parent = LOG-XXXX AND issuetype = Epic AND resolution = Unresolved' --json
-```
+Epic parent. Search the Feature's existing children (all
+pages) for a matching Epic. Use
+`mcp__atlassian__searchJiraIssuesUsingJql` with:
+- `cloudId`: `redhat.atlassian.net`
+- `jql`: `parent = LOG-XXXX AND issuetype = Epic AND resolution = Unresolved`
 
 - If an existing Epic fits → propose it as the parent
 - If no Epic fits → ask the user which Epic to use or
@@ -154,11 +157,12 @@ proceed without a parent Epic confirmed by the user.
 
 ## Step 4: Search Existing Jira Items
 
-Query children of the user-provided parent only:
+Query children of the user-provided parent only. Use
+`mcp__atlassian__searchJiraIssuesUsingJql` with:
+- `cloudId`: `redhat.atlassian.net`
+- `jql`: `parent = LOG-XXXX OR "Epic Link" = LOG-XXXX`
 
-```bash
-acli jira workitem search --jql 'parent = LOG-XXXX OR "Epic Link" = LOG-XXXX' --json
-```
+Paginate until the last page.
 
 Match existing items against the proposed work breakdown:
 - Items that already cover proposed work → mark for update
@@ -205,29 +209,19 @@ approval.
 Create Epics first, then Stories (so Stories can reference
 their parent Epic).
 
-```bash
-acli jira workitem create \
-  --project "LOG" \
-  --type "{Epic | Story}" \
-  --summary "{summary}" \
-  --description "{markdown description with AC}"
-```
+Use `mcp__atlassian__createJiraIssue` with:
+- `cloudId`: `redhat.atlassian.net`
+- `projectKey`: `LOG`
+- `issueType`: `Epic` or `Story`
+- `summary`: `{summary}`
+- `description`: `{markdown description with AC}`
+- `parent`: `{parent key}` — links the item to its parent
+  (for a sibling Epic see Step 8c)
 
-After creating the item, link it to its parent Epic:
-
-```bash
-acli jira workitem link create --out "{newly created key}" --in "{parent key}" --type "Epic"
-```
-
-Set the component on every created item. `acli` does not
-support components — use the REST API:
-
-```bash
-curl -s -X PUT "https://redhat.atlassian.net/rest/api/3/issue/{newly created key}" \
-  -u "$JIRA_USER:$JIRA_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"fields": {"components": [{"name": "{component}"}]}}'
-```
+Set the component on every created item: pass `components`
+(`{component}`) through the create call's `fields` input, or
+set it right after with `mcp__atlassian__editJiraIssue`. Read
+the item back and confirm the component is set.
 
 Do NOT transition created items. Leave every Epic and Story
 in its initial status — Stories have no Refinement status
@@ -235,18 +229,18 @@ in this project.
 
 ### Updating items
 
-Fetch the current description first, then merge changes:
-
-```bash
-acli jira workitem edit --key "LOG-XXXX" --description "{updated description}"
-```
+Fetch the current description with
+`mcp__atlassian__getJiraIssue` first, merge the changes into
+it, then write it back with `mcp__atlassian__editJiraIssue`
+(`issueIdOrKey`: `LOG-XXXX`), with `contentFormat: html` when
+the body came back as HTML.
 
 Preserve any content in the existing description that is not
 being replaced. Append new AC, update changed sections, do
 not remove sections the spec didn't touch.
 
 If an updated issue has no component set, add the run's
-component with the same REST call. Never replace a component
+component with `mcp__atlassian__editJiraIssue`. Never replace a component
 that is already set.
 
 ### Description format
@@ -331,6 +325,8 @@ Story LOG-1002 estimated at 8 SP — splitting:
 | 2 | {sub-story 2}              | LOG-2001 |
 | 3 | {sub-story 3}              | LOG-2002 (new Epic) |
 
+New Epic parent: {key per Step 8c, or none}
+
 Options:
   approve — create the split
   revise  — tell me what to change
@@ -340,8 +336,12 @@ Options:
 
 ### 8c. Execute the split
 
-1. Create new Epic (if proposed) via `acli jira workitem create`
-2. Create the smaller stories via `acli jira workitem create`
+1. Create new Epic (if proposed) via
+   `mcp__atlassian__createJiraIssue`, as a sibling: `parent`
+   is the original Epic's parent, left out when it has
+   none or it is a Feature Request
+2. Create the smaller stories via
+   `mcp__atlassian__createJiraIssue`
 3. Set the component on every newly created item — same as
    Step 6. Do not transition anything.
 4. Close or update the original oversized story — add a
@@ -356,12 +356,12 @@ Print a summary table of everything created and updated:
 ```
 ## Summary
 
-| Key          | Type  | Summary              | Component     | SP | Risk | Status  |
-|--------------|-------|----------------------|---------------|----|------|---------|
-| LOG-2001 | Epic  | {summary}            | {component}   | —  | —    | Created |
-| LOG-1001 | Story | {summary}            | {component}   | 3  | 2    | Created |
-| LOG-1002 | Story | {summary}            | {component}   | 2  | 1    | Created |
-| LOG-1234 | Story | {summary}            | {component}   | 3  | 2    | Updated |
+| Key | Type | Summary | Component | SP | Status |
+| --- | --- | --- | --- | --- | --- |
+| LOG-2001 | Epic | {summary} | {component} | — | Created |
+| LOG-1001 | Story | {summary} | {component} | 3 | Created |
+| LOG-1002 | Story | {summary} | {component} | 2 | Created |
+| LOG-1234 | Story | {summary} | {component} | 3 | Updated |
 
 Epics sized: LOG-2001 → 2 sprints (30 SP)
 
@@ -376,7 +376,8 @@ Spec sources:
   Jira issues without explicit user approval (Step 5, Step
   8b).
 - **Parent is required** — always ask if not provided. Do
-  not create orphan stories.
+  not create orphan stories. Only a sibling Epic (Step 8)
+  may be created without one.
 - **Scoped search only** — when searching for existing
   items, only look at children of the user-provided parent.
   Do not search the entire project.
@@ -394,7 +395,6 @@ Spec sources:
   create an issue without a component.
 - **No invented requirements** — only create work items for
   scope that exists in the spec. Do not expand scope.
-- **Custom field writes** — `acli` does not support custom
-  fields; use Jira REST API with `$JIRA_USER` and
-  `$JIRA_TOKEN` for fields like story points and risk
-  score. Components are set the same way.
+- **Custom field writes** — set fields like story points
+  with `mcp__atlassian__editJiraIssue`.
+  Components are set the same way.

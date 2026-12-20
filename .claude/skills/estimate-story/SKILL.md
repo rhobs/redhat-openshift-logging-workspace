@@ -11,6 +11,10 @@ argument-hint: "LOG-1234 [LOG-1235 ...]"
 
 # Estimate Story Points for LOG Stories
 
+## Dependencies
+
+- **Atlassian MCP server** — the `atlassian` plugin (from the `claude-plugins-official` marketplace) or the claude.ai Atlassian connector. Either provides the Jira tools this skill names as `mcp__atlassian__*`: the prefix differs by install, the tool name after it is the same. If neither is connected, tell the user and pause rather than guessing at story points without Jira access.
+
 ## Overview
 
 Estimate story points for one or more LOG Jira stories using the team's
@@ -47,11 +51,10 @@ provided, ask the user for story key(s).
 
 #### 3a. Fetch the story from Jira
 
-Fetch the story:
-
-```bash
-acli jira workitem view LOG-1234 --json
-```
+Use `mcp__atlassian__getJiraIssue` with:
+- `cloudId`: `redhat.atlassian.net`
+- `issueIdOrKey`: the story key
+- `fields`: `["summary", "description", "components", "labels", "customfield_10028"]` (the default view leaves out story points)
 
 Extract: summary, description, components, labels, current story points value.
 
@@ -84,14 +87,10 @@ Using the rubric you read in Step 1:
 
 #### 3c. Set story points on the Jira issue
 
-`acli` does not support custom fields. Use the Jira REST API directly:
-
-```bash
-curl -s -X PUT "https://redhat.atlassian.net/rest/api/3/issue/LOG-1234" \
-  -u "$JIRA_USER:$JIRA_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"fields": {"customfield_10028": <estimated_points>}}'
-```
+Use `mcp__atlassian__editJiraIssue` with:
+- `cloudId`: `redhat.atlassian.net`
+- `issueIdOrKey`: the story key
+- `fields`: set `customfield_10028` to `<estimated_points>`
 
 #### 3d. Append estimation note to description
 
@@ -102,14 +101,11 @@ Fetch the current description first, then append at the bottom:
 **AI Estimate:** X SP (confidence: high/medium/low)
 ```
 
-If the description already has an `**AI Estimate:**` line, replace it rather
-than adding a duplicate.
+If the description already has an `AI Estimate:` line (`**AI Estimate:**` in
+markdown, `<strong>AI Estimate:</strong>` in HTML), replace it rather than
+adding a duplicate.
 
-Use acli to update the description (it supports plain text descriptions):
-
-```bash
-acli jira workitem edit --key "LOG-1234" --description "<updated description>"
-```
+Use `mcp__atlassian__editJiraIssue` to write the updated description back. Pass `contentFormat` equal to the `appliedContentFormat` the fetch reported: when the body came back as HTML, pass `html` and write the note as HTML too (`<hr><p><strong>AI Estimate:</strong> X SP (confidence: ...)</p>`), so panels, mentions and media are not lost.
 
 ### Step 4: Report to user
 
@@ -127,5 +123,4 @@ the estimate.
 - **Story Points field**: `customfield_10028` (number, float)
 - **Project**: `LOG`
 - **Fibonacci scale**: 0, 0.5, 1, 2, 3, 5 (8+ means split the story)
-- **CLI tool**: `acli` (Atlassian CLI)
-- **Custom field writes**: `acli` does not support custom fields; use Jira REST API with `$JIRA_USER` and `$JIRA_TOKEN`
+- **Cloud ID**: `redhat.atlassian.net`

@@ -11,6 +11,10 @@ argument-hint: "[LOG-1234 ...] (omit to size all unsized Epics)"
 
 # Size Epics by Sprint Count
 
+## Dependencies
+
+- **Atlassian MCP server** — the `atlassian` plugin (from the `claude-plugins-official` marketplace) or the claude.ai Atlassian connector. Either provides the Jira tools this skill names as `mcp__atlassian__*`: the prefix differs by install, the tool name after it is the same. If neither is connected, tell the user and pause rather than guessing at story points without Jira access.
+
 ## Overview
 
 Set story points on LOG Epics based on the sum of child issue story
@@ -39,8 +43,7 @@ If the result exceeds 5, warn the user that the Epic should probably be split.
 - **Project:** `LOG`
 - **Epic Link field for JQL:** `"Epic Link"` or `parent`
 - **Sprint duration:** 3 weeks (15 working days)
-- **CLI tool**: `acli` (Atlassian CLI)
-- **Custom field writes**: `acli` does not support custom fields; use Jira REST API with `$JIRA_USER` and `$JIRA_TOKEN`
+- **Cloud ID**: `redhat.atlassian.net`
 
 ## Workflow
 
@@ -48,23 +51,23 @@ If the result exceeds 5, warn the user that the Epic should probably be split.
 
 **If arguments provided:** Extract all `LOG-XXXX` keys from the arguments.
 
-**If no arguments:** Query Jira for all unsized open Epics:
+**If no arguments:** Query Jira for all unsized open Epics. Use `mcp__atlassian__searchJiraIssuesUsingJql` with:
+- `cloudId`: `redhat.atlassian.net`
+- `jql`: `project = LOG AND issuetype = Epic AND resolution = Unresolved AND "Story Points" is EMPTY`
 
-```bash
-acli jira workitem search --jql 'project = LOG AND issuetype = Epic AND resolution = Unresolved AND "Story Points" is EMPTY' --json
-```
+Paginate until the last page. List the Epics found and wait for the user to confirm before setting story points on them: most belong to other people.
 
 ### Step 2: For each Epic
 
 #### 2a. Fetch child issues and their story points
 
-Search for children:
+Use `mcp__atlassian__searchJiraIssuesUsingJql` with:
+- `cloudId`: `redhat.atlassian.net`
+- `jql`: `"Epic Link" = LOG-XXXX OR parent = LOG-XXXX`
+- `fields`: `["summary", "customfield_10028", "issuetype"]`
+- `maxResults`: 100
 
-```bash
-acli jira workitem search --jql '"Epic Link" = LOG-XXXX OR parent = LOG-XXXX' --json
-```
-
-Extract `customfield_10028` (story points) from each child. If more than 50 children, paginate.
+Extract `customfield_10028` (story points) from each child. If there are more children than one page returns, paginate.
 
 #### 2b. Sum story points and convert to sprints
 
@@ -74,14 +77,12 @@ Extract `customfield_10028` (story points) from each child. If more than 50 chil
 
 #### 2c. Set story points on the Epic
 
-`acli` does not support custom fields. Use the Jira REST API directly:
+Read the Epic's current value first: `mcp__atlassian__getJiraIssue` with `cloudId`: `redhat.atlassian.net`, `issueIdOrKey`: the Epic key and `fields`: `["summary", "customfield_10028"]`. If story points are already set to a different value, tell the user the old and the new value and ask before overwriting.
 
-```bash
-curl -s -X PUT "https://redhat.atlassian.net/rest/api/3/issue/LOG-XXXX" \
-  -u "$JIRA_USER:$JIRA_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"fields": {"customfield_10028": <epic_sp>}}'
-```
+Use `mcp__atlassian__editJiraIssue` with:
+- `cloudId`: `redhat.atlassian.net`
+- `issueIdOrKey`: the Epic key
+- `fields`: set `customfield_10028` to `<epic_sp>`
 
 ### Step 3: Report to user
 
