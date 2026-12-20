@@ -135,9 +135,9 @@ spec changes (handled in Step 6).
 
 The Feature may need its description updated, but Stories
 cannot be created directly under a Feature — they need an
-Epic parent. Search the Feature's existing children for a
-matching Epic. Use `mcp__atlassian__searchJiraIssuesUsingJql`
-with:
+Epic parent. Search the Feature's existing children (all
+pages) for a matching Epic. Use
+`mcp__atlassian__searchJiraIssuesUsingJql` with:
 - `cloudId`: `redhat.atlassian.net`
 - `jql`: `parent = LOG-XXXX AND issuetype = Epic AND resolution = Unresolved`
 

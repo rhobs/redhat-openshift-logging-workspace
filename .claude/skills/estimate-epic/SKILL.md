@@ -55,7 +55,7 @@ If the result exceeds 5, warn the user that the Epic should probably be split.
 - `cloudId`: `redhat.atlassian.net`
 - `jql`: `project = LOG AND issuetype = Epic AND resolution = Unresolved AND "Story Points" is EMPTY`
 
-List the Epics found and wait for the user to confirm before setting story points on them: most belong to other people.
+Paginate until the last page. List the Epics found and wait for the user to confirm before setting story points on them: most belong to other people.
 
 ### Step 2: For each Epic
 
