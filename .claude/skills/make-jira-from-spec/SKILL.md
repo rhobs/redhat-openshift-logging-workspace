@@ -216,6 +216,7 @@ Use `mcp__atlassian__createJiraIssue` with:
 - `summary`: `{summary}`
 - `description`: `{markdown description with AC}`
 - `parent`: `{parent key}` — links the item to its parent
+  (for a sibling Epic see Step 8c)
 
 Set the component on every created item: pass `components`
 (`{component}`) through the create call's `fields` input, or
@@ -324,6 +325,8 @@ Story LOG-1002 estimated at 8 SP — splitting:
 | 2 | {sub-story 2}              | LOG-2001 |
 | 3 | {sub-story 3}              | LOG-2002 (new Epic) |
 
+New Epic parent: {key per Step 8c, or none}
+
 Options:
   approve — create the split
   revise  — tell me what to change
@@ -334,7 +337,9 @@ Options:
 ### 8c. Execute the split
 
 1. Create new Epic (if proposed) via
-   `mcp__atlassian__createJiraIssue`
+   `mcp__atlassian__createJiraIssue`, as a sibling: `parent`
+   is the original Epic's parent, left out when it has
+   none or it is a Feature Request
 2. Create the smaller stories via
    `mcp__atlassian__createJiraIssue`
 3. Set the component on every newly created item — same as
@@ -351,12 +356,12 @@ Print a summary table of everything created and updated:
 ```
 ## Summary
 
-| Key          | Type  | Summary              | Component     | SP | Status  |
-|--------------|-------|----------------------|---------------|----|---------|
-| LOG-2001 | Epic  | {summary}            | {component}   | —  | Created |
-| LOG-1001 | Story | {summary}            | {component}   | 3  | Created |
-| LOG-1002 | Story | {summary}            | {component}   | 2  | Created |
-| LOG-1234 | Story | {summary}            | {component}   | 3  | Updated |
+| Key | Type | Summary | Component | SP | Status |
+| --- | --- | --- | --- | --- | --- |
+| LOG-2001 | Epic | {summary} | {component} | — | Created |
+| LOG-1001 | Story | {summary} | {component} | 3 | Created |
+| LOG-1002 | Story | {summary} | {component} | 2 | Created |
+| LOG-1234 | Story | {summary} | {component} | 3 | Updated |
 
 Epics sized: LOG-2001 → 2 sprints (30 SP)
 
@@ -371,7 +376,8 @@ Spec sources:
   Jira issues without explicit user approval (Step 5, Step
   8b).
 - **Parent is required** — always ask if not provided. Do
-  not create orphan stories.
+  not create orphan stories. Only a sibling Epic (Step 8)
+  may be created without one.
 - **Scoped search only** — when searching for existing
   items, only look at children of the user-provided parent.
   Do not search the entire project.
